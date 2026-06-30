@@ -1,0 +1,46 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Blackpixel Sync",
+  "version": "0.1.0",
+  "identifier": "one.blackpixel.sync",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "Blackpixel Sync",
+        "width": 1100,
+        "height": 740,
+        "minWidth": 900,
+        "minHeight": 600
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "publisher": "Blackpixel",
+    "category": "Utility",
+    "shortDescription": "Sincronización P2P + S3 entre tus PCs",
+    "longDescription": "Blackpixel Sync mantiene tus carpetas sincronizadas automáticamente entre tus equipos usando P2P directo (iroh) y S3 como relevo siempre disponible. Por blackpixel.one",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser"
+      }
+    }
+  }
+}

@@ -1,0 +1,124 @@
+//! Persisted application configuration and on-disk paths.
+
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+use crate::error::Result;
+
+/// Resolved on-disk locations for a CharlySync installation.
+#[derive(Debug, Clone)]
+pub struct AppPaths {
+    /// Root data directory (e.g. `%APPDATA%/CharlySync`).
+    pub data_dir: PathBuf,
+}
+
+impl AppPaths {
+    /// Build paths rooted at `data_dir`, creating the directory if needed.
+    pub fn new(data_dir: impl Into<PathBuf>) -> Result<Self> {
+        let data_dir = data_dir.into();
+        std::fs::create_dir_all(&data_dir)?;
+        Ok(Self { data_dir })
+    }
+
+    /// Path to the device identity file.
+    pub fn identity_file(&self) -> PathBuf {
+        self.data_dir.join("identity.json")
+    }
+
+    /// Path to the application configuration file.
+    pub fn config_file(&self) -> PathBuf {
+        self.data_dir.join("config.json")
+    }
+
+    /// Path to the SQLite index database.
+    pub fn index_db(&self) -> PathBuf {
+        self.data_dir.join("index.sqlite")
+    }
+
+    /// Directory used to stage incoming/outgoing content blobs.
+    pub fn blobs_dir(&self) -> PathBuf {
+        self.data_dir.join("blobs")
+    }
+}
+
+/// A folder selected for synchronization.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FolderConfig {
+    /// Stable identifier (must be identical across devices to link folders).
+    pub id: String,
+    /// User-facing label.
+    pub label: String,
+    /// Absolute path on this device.
+    pub path: PathBuf,
+    /// Whether syncing is currently enabled for this folder.
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+/// Another device this one is paired with. Trust is anchored on the iroh
+/// `NodeId`: the QUIC connection is mutually authenticated by that key, so any
+/// peer in this list is allowed to sync.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PeerConfig {
+    /// The peer's iroh `NodeId` string.
+    pub node_id: String,
+    /// User-facing label for the peer device.
+    pub label: String,
+}
+
+/// S3 backend configuration. The secret access key is never stored here; it
+/// lives in the OS credential store and is looked up by `access_key_id`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct S3Config {
+    pub bucket: String,
+    pub region: String,
+    /// Optional custom endpoint (for S3-compatible providers like MinIO/R2).
+    #[serde(default)]
+    pub endpoint: Option<String>,
+    /// Key prefix inside the bucket, e.g. "charlysync/".
+    #[serde(default)]
+    pub prefix: String,
+    pub access_key_id: String,
+    /// Whether the S3 relay is currently enabled.
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+}
+
+/// Top-level, user-editable configuration persisted as JSON.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct AppConfig {
+    #[serde(default)]
+    pub folders: Vec<FolderConfig>,
+    #[serde(default)]
+    pub peers: Vec<PeerConfig>,
+    #[serde(default)]
+    pub s3: Option<S3Config>,
+}
+
+impl AppConfig {
+    /// Load configuration from `path`, returning the default config when the
+    /// file does not exist yet.
+    pub fn load_or_default(path: impl AsRef<Path>) -> Result<Self> {
+        let path = path.as_ref();
+        if !path.exists() {
+            return Ok(Self::default());
+        }
+        let raw = std::fs::read_to_string(path)?;
+        Ok(serde_json::from_str(&raw)?)
+    }
+
+    /// Persist configuration to `path`.
+    pub fn save(&self, path: impl AsRef<Path>) -> Result<()> {
+        let path = path.as_ref();
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::write(path, serde_json::to_string_pretty(self)?)?;
+        Ok(())
+    }
+}

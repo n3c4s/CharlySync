@@ -1,0 +1,35 @@
+//! charly-core
+//!
+//! Pure (Tauri-independent) synchronization engine for CharlySync.
+//!
+//! The crate is split into focused modules:
+//! - [`identity`]: per-device keypair (ed25519) and the shared cluster secret.
+//! - [`index`]: scanning synced folders and persisting a file index in SQLite.
+//! - [`watcher`]: real-time filesystem change notifications.
+//! - [`versioning`]: per-file version vectors used for conflict detection.
+//! - [`sync_engine`]: orchestrates diffing indexes and applying changes.
+//! - [`transport`]: P2P (iroh) and S3 (object_store) transports.
+
+pub mod config;
+pub mod engine;
+pub mod error;
+pub mod identity;
+pub mod index;
+pub mod sync_engine;
+pub mod transport_p2p;
+pub mod transport_s3;
+pub mod versioning;
+pub mod watcher;
+
+pub use config::{AppConfig, AppPaths, FolderConfig, PeerConfig, S3Config};
+pub use engine::{ConflictEntry, DeviceInfo, Engine, EngineEvent, FolderStatus, SyncStats};
+pub use sync_engine::{decide, SyncDecision};
+pub use error::{CoreError, Result};
+pub use identity::{ClusterSecret, DeviceIdentity};
+pub use index::{FolderStats, IndexedFile, ReconcileSummary};
+
+/// Library version, surfaced to the UI as a sanity check that the
+/// Rust core is wired up correctly.
+pub fn core_version() -> &'static str {
+    env!("CARGO_PKG_VERSION")
+}

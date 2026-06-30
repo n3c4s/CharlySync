@@ -1,0 +1,49 @@
+[package]
+name = "charly-core"
+version = "0.1.0"
+edition = "2021"
+description = "Core synchronization engine for CharlySync (P2P + S3)"
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+anyhow = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+
+# Hashing / content addressing
+blake3 = "1"
+
+# Local index storage
+rusqlite = { version = "0.32", features = ["bundled"] }
+
+# Filesystem scanning + watching
+walkdir = "2"
+notify = "7"
+notify-debouncer-full = "0.4"
+
+# Identity (device keypair) + encoding + randomness
+ed25519-dalek = { version = "2", features = ["rand_core"] }
+rand = "0.8"
+data-encoding = "2"
+
+# P2P transport (QUIC, NAT traversal, relays + discovery)
+iroh = "1"
+futures-lite = "2"
+
+# S3 (and S3-compatible) object storage backend
+object_store = { version = "0.14", features = ["aws"] }
+
+# Time handling
+time = { version = "0.3", features = ["formatting", "macros"] }
+
+# iroh pulls `wmi` (via netwatch) on Windows for network-interface discovery.
+# wmi 0.18.4 is broken: it mixes the `windows` 0.61 umbrella with `windows-core`
+# 0.62 and fails to compile. 0.18.0 is internally consistent (all `windows`
+# 0.62), so pin it exactly. netwatch only requires `^0.18`, so this is valid.
+[target.'cfg(windows)'.dependencies]
+wmi = "=0.18.0"
+
+[dev-dependencies]
+tempfile = "3"
