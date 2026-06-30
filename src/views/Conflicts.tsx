@@ -1,11 +1,14 @@
 import { useEffect, useState } from "react";
 import { GitMerge, FileWarning } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import { useStore } from "../store";
 import { api } from "../lib/api";
-import { Button, Card, EmptyState, SectionTitle } from "../components/ui";
+import { Button, Card, EmptyState, SectionTitle, Skeleton } from "../components/ui";
+import { toast } from "../lib/toast";
 import type { ConflictEntry } from "../lib/types";
 
 export function Conflicts() {
+  const { t } = useTranslation();
   const { folders } = useStore();
   const [folderId, setFolderId] = useState<string>("");
   const [conflicts, setConflicts] = useState<ConflictEntry[]>([]);
@@ -32,20 +35,21 @@ export function Conflicts() {
 
   const resolve = async (conflictRel: string, keepConflict: boolean) => {
     await api.resolveConflict(folderId, conflictRel, keepConflict);
+    toast.success(t("conflicts.resolveSuccess"));
     await load(folderId);
   };
 
   return (
     <div className="space-y-5">
       <SectionTitle
-        title="Resolución de conflictos"
-        subtitle="Cuando dos equipos editan el mismo archivo a la vez, se conserva una copia de conflicto."
+        title={t("conflicts.title")}
+        subtitle={t("conflicts.subtitle")}
         action={
           folders.length > 0 ? (
             <select
               value={folderId}
               onChange={(e) => setFolderId(e.target.value)}
-              className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-200 outline-none focus:border-indigo-500"
+              className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
             >
               {folders.map((f) => (
                 <option key={f.id} value={f.id}>
@@ -60,38 +64,42 @@ export function Conflicts() {
       {folders.length === 0 ? (
         <EmptyState
           icon={<GitMerge size={32} />}
-          title="No hay carpetas"
-          hint="Añade una carpeta para poder detectar conflictos."
+          title={t("conflicts.noFoldersTitle")}
+          hint={t("conflicts.noFoldersHint")}
         />
       ) : loading ? (
-        <p className="text-sm text-slate-500">Cargando…</p>
+        <div className="space-y-3">
+          {Array.from({ length: 3 }).map((_, i) => (
+            <Skeleton key={i} className="h-[72px] rounded-xl" />
+          ))}
+        </div>
       ) : conflicts.length === 0 ? (
         <EmptyState
           icon={<GitMerge size={32} />}
-          title="Sin conflictos"
-          hint="Todo está sincronizado sin colisiones en esta carpeta."
+          title={t("conflicts.noConflictsTitle")}
+          hint={t("conflicts.noConflictsHint")}
         />
       ) : (
         <div className="space-y-3">
           {conflicts.map((c) => (
             <Card key={c.conflict_rel} className="p-4">
               <div className="flex items-start gap-3">
-                <FileWarning size={18} className="mt-0.5 text-amber-300" />
+                <FileWarning size={18} className="mt-0.5 text-amber-500 dark:text-amber-300" />
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium text-slate-100">
+                  <p className="truncate text-sm font-medium text-slate-900 dark:text-slate-100">
                     {c.original_rel}
                   </p>
-                  <p className="mt-0.5 truncate text-xs text-slate-500">
-                    Copia en conflicto: {c.conflict_rel}
+                  <p className="mt-0.5 truncate text-xs text-slate-500 dark:text-slate-500">
+                    {t("conflicts.conflictCopy", { name: c.conflict_rel })}
                   </p>
                 </div>
               </div>
               <div className="mt-3 flex justify-end gap-2">
                 <Button variant="ghost" onClick={() => resolve(c.conflict_rel, false)}>
-                  Descartar copia
+                  {t("conflicts.discard")}
                 </Button>
                 <Button onClick={() => resolve(c.conflict_rel, true)}>
-                  Conservar esta versión
+                  {t("conflicts.keep")}
                 </Button>
               </div>
             </Card>

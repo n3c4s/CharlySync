@@ -28,6 +28,8 @@ export const api = {
   addLinkedFolder: (id: string, path: string, label: string) =>
     invoke<FolderConfig>("add_linked_folder", { id, path, label }),
   removeFolder: (id: string) => invoke<void>("remove_folder", { id }),
+  setFolderEnabled: (id: string, enabled: boolean) =>
+    invoke<void>("set_folder_enabled", { id, enabled }),
   scanFolder: (id: string) => invoke("scan_folder", { id }),
   scanAll: () => invoke<void>("scan_all"),
 
@@ -56,6 +58,7 @@ export const api = {
   autostartEnabled: () => invoke<boolean>("autostart_enabled"),
   setAutostart: (enabled: boolean) =>
     invoke<void>("set_autostart", { enabled }),
+  setUiLanguage: (lang: string) => invoke<void>("set_ui_language", { lang }),
 
   // Pick a directory with the native dialog.
   pickDirectory: async (): Promise<string | null> => {

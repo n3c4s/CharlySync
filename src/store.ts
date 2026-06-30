@@ -1,5 +1,11 @@
 import { create } from "zustand";
+import {
+  isPermissionGranted,
+  requestPermission,
+  sendNotification,
+} from "@tauri-apps/plugin-notification";
 import { api } from "./lib/api";
+import i18n from "./i18n";
 import type {
   DeviceInfo,
   EngineEvent,
@@ -14,6 +20,13 @@ export interface LogLine {
   ts: number;
 }
 
+export interface SyncHistoryEntry {
+  ts: number;
+  downloaded: number;
+  deleted: number;
+  conflicts: number;
+}
+
 interface AppState {
   ready: boolean;
   coreVersion: string;
@@ -26,6 +39,8 @@ interface AppState {
   syncing: boolean;
   lastSyncAt: number | null;
   logs: LogLine[];
+  syncHistory: SyncHistoryEntry[];
+  notificationsEnabled: boolean;
 
   init: () => Promise<void>;
   refreshDevice: () => Promise<void>;
@@ -40,6 +55,8 @@ interface AppState {
 let unlisten: (() => void) | null = null;
 let pollTimer: ReturnType<typeof setInterval> | null = null;
 
+const MAX_SYNC_HISTORY = 20;
+
 export const useStore = create<AppState>((set, get) => ({
   ready: false,
   coreVersion: "",
@@ -52,12 +69,18 @@ export const useStore = create<AppState>((set, get) => ({
   syncing: false,
   lastSyncAt: null,
   logs: [],
+  syncHistory: [],
+  notificationsEnabled: false,
 
   init: async () => {
     const coreVersion = await api.coreVersion().catch(() => "");
     set({ coreVersion });
     await get().refreshAll();
     set({ ready: true });
+
+    ensureNotificationPermission().then((granted) =>
+      set({ notificationsEnabled: granted }),
+    );
 
     if (!unlisten) {
       unlisten = await api.onEngineEvent((event) => handleEvent(event, set, get));
@@ -107,6 +130,28 @@ export const useStore = create<AppState>((set, get) => ({
     })),
 }));
 
+async function ensureNotificationPermission(): Promise<boolean> {
+  try {
+    if (await isPermissionGranted()) return true;
+    const permission = await requestPermission();
+    return permission === "granted";
+  } catch {
+    return false;
+  }
+}
+
+function notify(title: string, body: string) {
+  const { notificationsEnabled } = useStore.getState();
+  // Skip native toasts while the window is focused; the in-app toast already
+  // covers that case and a duplicate notification would just be noisy.
+  if (!notificationsEnabled || document.hasFocus()) return;
+  try {
+    sendNotification({ title, body });
+  } catch {
+    // Notifications are best-effort; ignore failures (e.g. unsupported OS).
+  }
+}
+
 function handleEvent(
   event: EngineEvent,
   set: (partial: Partial<AppState>) => void,
@@ -125,7 +170,11 @@ function handleEvent(
       if (s.added || s.modified || s.deleted) {
         get().pushLog(
           "info",
-          `Carpeta actualizada: +${s.added} ~${s.modified} -${s.deleted}`,
+          i18n.t("store.folderUpdated", {
+            added: s.added,
+            modified: s.modified,
+            deleted: s.deleted,
+          }),
         );
         get().refreshFolders();
       }
@@ -135,13 +184,42 @@ function handleEvent(
       const s = event.stats;
       get().pushLog(
         "info",
-        `Sincronizado (${event.peer === "s3" ? "S3" : "P2P"}): ${s.downloaded} bajados, ${s.deleted} borrados, ${s.conflicts} conflictos`,
+        i18n.t("store.syncedVia", {
+          via: event.peer === "s3" ? "S3" : "P2P",
+          downloaded: s.downloaded,
+          deleted: s.deleted,
+          conflicts: s.conflicts,
+        }),
       );
-      set({ lastSyncAt: Date.now() });
+      set({
+        lastSyncAt: Date.now(),
+        syncHistory: [
+          ...get().syncHistory,
+          {
+            ts: Date.now(),
+            downloaded: s.downloaded,
+            deleted: s.deleted,
+            conflicts: s.conflicts,
+          },
+        ].slice(-MAX_SYNC_HISTORY),
+      });
+      if (s.conflicts > 0) {
+        const folder = get().folders.find((f) => f.id === event.folder_id);
+        notify(
+          i18n.t("store.notifyConflictTitle"),
+          i18n.t("store.notifyConflictBody", {
+            count: s.conflicts,
+            folder: folder?.label ?? event.folder_id,
+          }),
+        );
+      }
       break;
     }
     case "log": {
       get().pushLog(event.level, event.message);
+      if (event.level === "error") {
+        notify(i18n.t("store.notifyErrorTitle"), event.message);
+      }
       break;
     }
   }

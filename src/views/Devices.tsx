@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { MonitorSmartphone, Plus, Trash2, KeyRound } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import { useStore } from "../store";
 import { api } from "../lib/api";
 import {
@@ -9,17 +10,22 @@ import {
   CopyButton,
   EmptyState,
   Input,
+  SearchInput,
   SectionTitle,
 } from "../components/ui";
 import { shortId } from "../lib/format";
+import { toast } from "../lib/toast";
+import { confirmAction } from "../lib/confirm";
 
 export function Devices() {
+  const { t } = useTranslation();
   const { device, peers, refreshPeers, refreshDevice } = useStore();
   const [nodeId, setNodeId] = useState("");
   const [label, setLabel] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [joinCode, setJoinCode] = useState("");
+  const [query, setQuery] = useState("");
 
   const addPeer = async () => {
     if (!nodeId.trim() || !label.trim()) return;
@@ -27,19 +33,31 @@ export function Devices() {
     setError(null);
     try {
       await api.addPeer(nodeId.trim(), label.trim());
+      toast.success(t("devices.pairSuccess", { label: label.trim() }));
       setNodeId("");
       setLabel("");
       await refreshPeers();
     } catch (e) {
       setError(String(e));
+      toast.error(String(e));
     } finally {
       setBusy(false);
     }
   };
 
   const removePeer = async (id: string) => {
+    const ok = await confirmAction({
+      title: t("devices.deleteConfirmTitle"),
+      message: t("devices.deleteConfirmMessage", {
+        label: peers.find((p) => p.node_id === id)?.label ?? id,
+      }),
+      confirmLabel: t("common.delete"),
+      danger: true,
+    });
+    if (!ok) return;
     await api.removePeer(id);
     await refreshPeers();
+    toast.success(t("devices.removeSuccess"));
   };
 
   const createCluster = async () => {
@@ -54,46 +72,54 @@ export function Devices() {
     await refreshDevice();
   };
 
+  const filtered = peers.filter(
+    (p) =>
+      p.label.toLowerCase().includes(query.toLowerCase()) ||
+      p.node_id.toLowerCase().includes(query.toLowerCase()),
+  );
+
   return (
     <div className="space-y-6">
       <div>
         <SectionTitle
-          title="Este dispositivo"
-          subtitle="Comparte tu identificador para que otros equipos te emparejen."
+          title={t("devices.thisDevice")}
+          subtitle={t("devices.thisDeviceSubtitle")}
         />
         <Card className="space-y-4 p-4">
           <div>
-            <p className="mb-1 text-xs text-slate-400">Identificador (NodeId)</p>
+            <p className="mb-1 text-xs text-slate-500 dark:text-slate-400">
+              {t("devices.nodeIdLabel")}
+            </p>
             <div className="flex items-center gap-2">
-              <code className="flex-1 truncate rounded-lg bg-slate-950 px-3 py-2 text-xs text-indigo-200">
+              <code className="flex-1 truncate rounded-lg bg-slate-100 px-3 py-2 text-xs text-indigo-600 dark:bg-slate-950 dark:text-indigo-200">
                 {device?.node_id ?? "…"}
               </code>
               {device?.node_id && <CopyButton value={device.node_id} />}
             </div>
           </div>
 
-          <div className="border-t border-slate-800 pt-4">
-            <p className="mb-1 flex items-center gap-1.5 text-xs text-slate-400">
-              <KeyRound size={13} /> Clúster
+          <div className="border-t border-slate-200 pt-4 dark:border-slate-800">
+            <p className="mb-1 flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
+              <KeyRound size={13} /> {t("devices.clusterLabel")}
             </p>
             {device?.has_cluster ? (
               <div className="flex items-center gap-2">
-                <code className="flex-1 truncate rounded-lg bg-slate-950 px-3 py-2 text-xs text-emerald-200">
+                <code className="flex-1 truncate rounded-lg bg-slate-100 px-3 py-2 text-xs text-emerald-600 dark:bg-slate-950 dark:text-emerald-200">
                   {device.cluster_code}
                 </code>
                 {device.cluster_code && <CopyButton value={device.cluster_code} />}
               </div>
             ) : (
               <div className="flex flex-col gap-2 sm:flex-row">
-                <Button onClick={createCluster}>Crear clúster</Button>
+                <Button onClick={createCluster}>{t("devices.createCluster")}</Button>
                 <div className="flex flex-1 gap-2">
                   <Input
                     value={joinCode}
                     onChange={(e) => setJoinCode(e.target.value)}
-                    placeholder="Pega un código de clúster para unirte"
+                    placeholder={t("devices.joinPlaceholder")}
                   />
                   <Button variant="subtle" onClick={joinCluster}>
-                    Unirse
+                    {t("devices.join")}
                   </Button>
                 </div>
               </div>
@@ -104,46 +130,60 @@ export function Devices() {
 
       <div>
         <SectionTitle
-          title="Dispositivos emparejados"
-          subtitle="Equipos con los que sincronizas directamente por P2P."
+          title={t("devices.pairedTitle")}
+          subtitle={t("devices.pairedSubtitle")}
         />
         <Card className="space-y-3 p-4">
           <div className="flex flex-col gap-2 sm:flex-row">
             <Input
               value={nodeId}
               onChange={(e) => setNodeId(e.target.value)}
-              placeholder="NodeId del otro dispositivo"
+              placeholder={t("devices.nodeIdPlaceholder")}
             />
             <Input
               className="sm:max-w-[200px]"
               value={label}
               onChange={(e) => setLabel(e.target.value)}
-              placeholder="Nombre (p.ej. Laptop)"
+              placeholder={t("devices.namePlaceholder")}
             />
             <Button onClick={addPeer} disabled={busy}>
-              <Plus size={15} /> Emparejar
+              <Plus size={15} /> {t("devices.pair")}
             </Button>
           </div>
-          {error && <p className="text-xs text-rose-400">{error}</p>}
+          {error && <p className="text-xs text-rose-500 dark:text-rose-400">{error}</p>}
         </Card>
+
+        {peers.length > 1 && (
+          <div className="mt-3">
+            <SearchInput
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={t("devices.searchPlaceholder")}
+            />
+          </div>
+        )}
 
         <div className="mt-3 space-y-2">
           {peers.length === 0 ? (
             <EmptyState
               icon={<MonitorSmartphone size={32} />}
-              title="Sin dispositivos emparejados"
-              hint="Empareja otro equipo pegando su NodeId."
+              title={t("devices.emptyTitle")}
+              hint={t("devices.emptyHint")}
             />
+          ) : filtered.length === 0 ? (
+            <p className="py-6 text-center text-sm text-slate-500 dark:text-slate-500">
+              {t("devices.noResults")}
+            </p>
           ) : (
-            peers.map((p) => (
+            filtered.map((p) => (
               <Card key={p.node_id} className="flex items-center justify-between p-3.5">
                 <div className="flex items-center gap-3">
-                  <div className="grid h-9 w-9 place-items-center rounded-lg bg-slate-800 text-indigo-300">
+                  <div className="grid h-9 w-9 place-items-center rounded-lg bg-slate-100 text-indigo-500 dark:bg-slate-800 dark:text-indigo-300">
                     <MonitorSmartphone size={18} />
                   </div>
                   <div>
-                    <p className="text-sm font-medium text-slate-100">{p.label}</p>
-                    <p className="text-xs text-slate-500">{shortId(p.node_id, 22)}</p>
+                    <p className="text-sm font-medium text-slate-900 dark:text-slate-100">{p.label}</p>
+                    <p className="text-xs text-slate-500 dark:text-slate-500">{shortId(p.node_id, 22)}</p>
                   </div>
                 </div>
                 <div className="flex items-center gap-2">

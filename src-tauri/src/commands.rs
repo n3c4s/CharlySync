@@ -3,6 +3,7 @@
 //! Each command is a thin wrapper that forwards to the `charly-core` engine and
 //! maps core errors into strings the frontend can display.
 
+use crate::{tray_labels, TrayHandles};
 use charly_core::{
     ConflictEntry, DeviceInfo, Engine, FolderConfig, FolderStatus, PeerConfig, ReconcileSummary,
     S3Config,
@@ -81,6 +82,16 @@ pub fn add_linked_folder(
 #[tauri::command]
 pub fn remove_folder(engine: State<'_, Engine>, id: String) -> Result<(), String> {
     engine.remove_folder(&id).map_err(err_string)
+}
+
+/// Pause or resume synchronization for a single folder.
+#[tauri::command]
+pub fn set_folder_enabled(
+    engine: State<'_, Engine>,
+    id: String,
+    enabled: bool,
+) -> Result<(), String> {
+    engine.set_folder_enabled(&id, enabled).map_err(err_string)
 }
 
 #[tauri::command]
@@ -189,4 +200,16 @@ pub fn set_autostart(app: tauri::AppHandle, enabled: bool) -> Result<(), String>
     } else {
         manager.disable().map_err(err_string)
     }
+}
+
+/// Update the tray menu's language to match the UI's resolved locale. Called
+/// by the frontend once i18next has determined the active language and on
+/// every manual language switch.
+#[tauri::command]
+pub fn set_ui_language(tray: State<'_, TrayHandles>, lang: String) -> Result<(), String> {
+    let (show, sync, quit) = tray_labels(&lang);
+    tray.show.set_text(show).map_err(err_string)?;
+    tray.sync.set_text(sync).map_err(err_string)?;
+    tray.quit.set_text(quit).map_err(err_string)?;
+    Ok(())
 }

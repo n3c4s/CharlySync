@@ -16,6 +16,30 @@ use tauri_plugin_autostart::MacosLauncher;
 /// Name of the window event channel carrying `EngineEvent`s to the UI.
 const ENGINE_EVENT: &str = "engine-event";
 
+/// Live handles to the tray menu items, kept around so their text can be
+/// updated when the UI language changes (native menus aren't aware of i18next).
+pub(crate) struct TrayHandles {
+    pub show: MenuItem<tauri::Wry>,
+    pub sync: MenuItem<tauri::Wry>,
+    pub quit: MenuItem<tauri::Wry>,
+}
+
+/// Tray menu labels for a given language code (anything starting with "en"
+/// is treated as English; everything else defaults to Spanish).
+pub(crate) fn tray_labels(lang: &str) -> (&'static str, &'static str, &'static str) {
+    if lang.starts_with("en") {
+        ("Open Blackpixel Sync", "Sync now", "Quit")
+    } else {
+        ("Abrir Blackpixel Sync", "Sincronizar ahora", "Salir")
+    }
+}
+
+/// Best-effort detection of the Windows UI language, used only to pick the
+/// tray's initial text before the frontend reports its resolved i18n locale.
+fn detect_system_lang() -> String {
+    sys_locale::get_locale().unwrap_or_else(|| "es".to_string())
+}
+
 /// Reveal and focus the main window (used by the tray icon/menu).
 fn show_main_window(app: &tauri::AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
@@ -27,10 +51,11 @@ fn show_main_window(app: &tauri::AppHandle) {
 
 /// Build the system-tray icon with a context menu. Closing the window hides it
 /// to the tray so background synchronization keeps running.
-fn setup_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
-    let show = MenuItem::with_id(app, "show", "Abrir Blackpixel Sync", true, None::<&str>)?;
-    let sync = MenuItem::with_id(app, "sync", "Sincronizar ahora", true, None::<&str>)?;
-    let quit = MenuItem::with_id(app, "quit", "Salir", true, None::<&str>)?;
+fn setup_tray(app: &tauri::AppHandle) -> tauri::Result<TrayHandles> {
+    let (show_label, sync_label, quit_label) = tray_labels(&detect_system_lang());
+    let show = MenuItem::with_id(app, "show", show_label, true, None::<&str>)?;
+    let sync = MenuItem::with_id(app, "sync", sync_label, true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", quit_label, true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&show, &sync, &quit])?;
 
     TrayIconBuilder::with_id("main-tray")
@@ -61,7 +86,7 @@ fn setup_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
             }
         })
         .build(app)?;
-    Ok(())
+    Ok(TrayHandles { show, sync, quit })
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -80,8 +105,10 @@ pub fn run() {
             MacosLauncher::LaunchAgent,
             Some(vec!["--minimized"]),
         ))
+        .plugin(tauri_plugin_notification::init())
         .setup(|app| {
-            setup_tray(app.handle())?;
+            let tray = setup_tray(app.handle())?;
+            app.manage(tray);
             // Anchor all persistent state under the platform app-data dir,
             // e.g. %APPDATA%/one.blackpixel.sync on Windows.
             let data_dir = app.path().app_data_dir()?;
@@ -157,6 +184,7 @@ pub fn run() {
             commands::add_folder,
             commands::add_linked_folder,
             commands::remove_folder,
+            commands::set_folder_enabled,
             commands::scan_folder,
             commands::scan_all,
             commands::list_peers,
@@ -172,6 +200,7 @@ pub fn run() {
             commands::resolve_conflict,
             commands::autostart_enabled,
             commands::set_autostart,
+            commands::set_ui_language,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

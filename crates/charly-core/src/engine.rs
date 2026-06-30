@@ -297,6 +297,23 @@ impl Engine {
         self.restart_watching()
     }
 
+    /// Pause or resume synchronization for a single folder. Disabled folders
+    /// are skipped by scans, watchers and the sync loop, but stay configured.
+    pub fn set_folder_enabled(&self, id: &str, enabled: bool) -> Result<()> {
+        {
+            let mut state = self.state_mut();
+            let folder = state
+                .config
+                .folders
+                .iter_mut()
+                .find(|f| f.id == id)
+                .ok_or_else(|| CoreError::Config(format!("unknown folder id {id}")))?;
+            folder.enabled = enabled;
+            self.persist_config(&state)?;
+        }
+        self.restart_watching()
+    }
+
     // ---- Conflicts ----------------------------------------------------------
 
     /// List Syncthing-style conflict copies present in a folder.

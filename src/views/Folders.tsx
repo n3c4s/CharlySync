@@ -1,5 +1,7 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Folder, FolderPlus, Link2, RefreshCw, Trash2 } from "lucide-react";
+import { useTranslation } from "react-i18next";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { useStore } from "../store";
 import { api } from "../lib/api";
 import {
@@ -9,11 +11,16 @@ import {
   CopyButton,
   EmptyState,
   Input,
+  SearchInput,
   SectionTitle,
+  Toggle,
 } from "../components/ui";
 import { formatBytes } from "../lib/format";
+import { toast } from "../lib/toast";
+import { confirmAction } from "../lib/confirm";
 
 export function Folders() {
+  const { t } = useTranslation();
   const { folders, refreshFolders } = useStore();
   const [mode, setMode] = useState<null | "new" | "link">(null);
   const [path, setPath] = useState("");
@@ -21,6 +28,30 @@ export function Folders() {
   const [linkId, setLinkId] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  const [dragOver, setDragOver] = useState(false);
+
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    getCurrentWebview()
+      .onDragDropEvent((event) => {
+        if (event.payload.type === "enter" || event.payload.type === "over") {
+          setDragOver(true);
+        } else if (event.payload.type === "leave") {
+          setDragOver(false);
+        } else if (event.payload.type === "drop") {
+          setDragOver(false);
+          const dropped = event.payload.paths[0];
+          if (dropped) {
+            setPath(dropped);
+            setLabel(dropped.split(/[\\/]/).filter(Boolean).pop() ?? dropped);
+            setMode("new");
+          }
+        }
+      })
+      .then((u) => (unlisten = u));
+    return () => unlisten?.();
+  }, []);
 
   const pick = async () => {
     const dir = await api.pickDirectory();
@@ -49,17 +80,27 @@ export function Folders() {
         await api.addFolder(path, label);
       }
       await refreshFolders();
+      toast.success(t("folders.addSuccess", { label }));
       reset();
     } catch (e) {
       setError(String(e));
+      toast.error(String(e));
     } finally {
       setBusy(false);
     }
   };
 
-  const remove = async (id: string) => {
+  const remove = async (id: string, folderLabel: string) => {
+    const ok = await confirmAction({
+      title: t("folders.deleteConfirmTitle"),
+      message: t("folders.deleteConfirmMessage", { label: folderLabel }),
+      confirmLabel: t("common.delete"),
+      danger: true,
+    });
+    if (!ok) return;
     await api.removeFolder(id);
     await refreshFolders();
+    toast.success(t("folders.removeSuccess", { label: folderLabel }));
   };
 
   const scan = async (id: string) => {
@@ -67,18 +108,43 @@ export function Folders() {
     await refreshFolders();
   };
 
+  const toggleEnabled = async (id: string, enabled: boolean) => {
+    try {
+      await api.setFolderEnabled(id, enabled);
+      await refreshFolders();
+    } catch (e) {
+      toast.error(String(e));
+    }
+  };
+
+  const filtered = folders.filter(
+    (f) =>
+      f.label.toLowerCase().includes(query.toLowerCase()) ||
+      f.path.toLowerCase().includes(query.toLowerCase()),
+  );
+
   return (
-    <div className="space-y-5">
+    <div
+      className={`space-y-5 rounded-xl transition-colors ${
+        dragOver ? "outline-dashed outline-2 outline-indigo-500" : ""
+      }`}
+    >
+      {dragOver && (
+        <div className="rounded-lg border border-dashed border-indigo-400 bg-indigo-50 px-4 py-2 text-center text-sm font-medium text-indigo-600 dark:border-indigo-500/50 dark:bg-indigo-500/10 dark:text-indigo-300">
+          {t("folders.dropHint")}
+        </div>
+      )}
+
       <SectionTitle
-        title="Carpetas sincronizadas"
-        subtitle="Las carpetas se enlazan entre dispositivos por su identificador."
+        title={t("folders.title")}
+        subtitle={t("folders.subtitle")}
         action={
           <div className="flex gap-2">
             <Button variant="ghost" onClick={() => setMode("link")}>
-              <Link2 size={15} /> Enlazar
+              <Link2 size={15} /> {t("folders.link")}
             </Button>
             <Button onClick={() => setMode("new")}>
-              <FolderPlus size={15} /> Añadir
+              <FolderPlus size={15} /> {t("folders.add")}
             </Button>
           </div>
         }
@@ -86,95 +152,118 @@ export function Folders() {
 
       {mode && (
         <Card className="space-y-3 p-4">
-          <p className="text-sm font-medium text-slate-200">
-            {mode === "link" ? "Enlazar carpeta existente" : "Añadir carpeta nueva"}
+          <p className="text-sm font-medium text-slate-700 dark:text-slate-200">
+            {mode === "link" ? t("folders.formTitleLink") : t("folders.formTitleNew")}
           </p>
           {mode === "link" && (
             <div>
-              <label className="mb-1 block text-xs text-slate-400">
-                Identificador de carpeta (cópialo del otro dispositivo)
+              <label className="mb-1 block text-xs text-slate-500 dark:text-slate-400">
+                {t("folders.linkIdLabel")}
               </label>
               <Input
                 value={linkId}
                 onChange={(e) => setLinkId(e.target.value)}
-                placeholder="p.ej. k3f9x2…"
+                placeholder={t("folders.linkIdPlaceholder")}
               />
             </div>
           )}
           <div>
-            <label className="mb-1 block text-xs text-slate-400">Ruta local</label>
+            <label className="mb-1 block text-xs text-slate-500 dark:text-slate-400">
+              {t("folders.pathLabel")}
+            </label>
             <div className="flex gap-2">
               <Input
                 value={path}
                 onChange={(e) => setPath(e.target.value)}
-                placeholder="C:\\Users\\tu\\Documentos"
+                placeholder={t("folders.pathPlaceholder")}
               />
               <Button variant="subtle" onClick={pick}>
-                Elegir…
+                {t("common.choose")}
               </Button>
             </div>
           </div>
           <div>
-            <label className="mb-1 block text-xs text-slate-400">Nombre</label>
+            <label className="mb-1 block text-xs text-slate-500 dark:text-slate-400">
+              {t("folders.nameLabel")}
+            </label>
             <Input
               value={label}
               onChange={(e) => setLabel(e.target.value)}
-              placeholder="Documentos"
+              placeholder={t("folders.namePlaceholder")}
             />
           </div>
-          {error && <p className="text-xs text-rose-400">{error}</p>}
+          {error && <p className="text-xs text-rose-500 dark:text-rose-400">{error}</p>}
           <div className="flex justify-end gap-2">
             <Button variant="ghost" onClick={reset}>
-              Cancelar
+              {t("common.cancel")}
             </Button>
             <Button
               onClick={submit}
               disabled={busy || !path || !label || (mode === "link" && !linkId.trim())}
             >
-              {busy ? "Guardando…" : "Guardar"}
+              {busy ? t("common.saving") : t("common.save")}
             </Button>
           </div>
         </Card>
       )}
 
+      {folders.length > 1 && (
+        <SearchInput
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder={t("folders.searchPlaceholder")}
+        />
+      )}
+
       {folders.length === 0 && !mode ? (
         <EmptyState
           icon={<Folder size={36} />}
-          title="No hay carpetas todavía"
-          hint="Añade una carpeta para empezar a indexar y sincronizar su contenido."
+          title={t("folders.emptyTitle")}
+          hint={t("folders.emptyHint")}
         />
+      ) : filtered.length === 0 ? (
+        <p className="py-8 text-center text-sm text-slate-500 dark:text-slate-500">
+          {t("folders.noResults")}
+        </p>
       ) : (
         <div className="space-y-3">
-          {folders.map((f) => (
+          {filtered.map((f) => (
             <Card key={f.id} className="p-4">
               <div className="flex items-start justify-between gap-4">
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
-                    <Folder size={16} className="text-indigo-300" />
-                    <p className="truncate text-sm font-semibold text-slate-100">
+                    <Folder size={16} className="text-indigo-500 dark:text-indigo-300" />
+                    <p className="truncate text-sm font-semibold text-slate-900 dark:text-slate-100">
                       {f.label}
                     </p>
                     <Badge tone={f.enabled ? "green" : "slate"}>
-                      {f.enabled ? "activa" : "pausada"}
+                      {f.enabled ? t("folders.toggleOn") : t("folders.toggleOff")}
                     </Badge>
                   </div>
-                  <p className="mt-1 truncate text-xs text-slate-500">{f.path}</p>
-                  <div className="mt-2 flex items-center gap-3 text-xs text-slate-400">
-                    <span>{f.stats.file_count} archivos</span>
+                  <p className="mt-1 truncate text-xs text-slate-500 dark:text-slate-500">
+                    {f.path}
+                  </p>
+                  <div className="mt-2 flex items-center gap-3 text-xs text-slate-500 dark:text-slate-400">
+                    <span>{t("folders.files", { count: f.stats.file_count })}</span>
                     <span>·</span>
                     <span>{formatBytes(f.stats.total_bytes)}</span>
                     <span>·</span>
                     <span className="flex items-center gap-1">
-                      id: <code className="text-slate-300">{f.id}</code>
+                      {t("common.id")}: <code className="text-slate-600 dark:text-slate-300">{f.id}</code>
                       <CopyButton value={f.id} label="" />
                     </span>
                   </div>
                 </div>
-                <div className="flex shrink-0 gap-2">
-                  <Button variant="ghost" onClick={() => scan(f.id)}>
+                <div className="flex shrink-0 items-center gap-3">
+                  <Toggle
+                    checked={f.enabled}
+                    onChange={(next) => toggleEnabled(f.id, next)}
+                    label={f.enabled ? t("folders.toggleOn") : t("folders.toggleOff")}
+                  />
+                  <Button variant="ghost" onClick={() => scan(f.id)} title={t("folders.scanTitle")}>
                     <RefreshCw size={14} />
                   </Button>
-                  <Button variant="danger" onClick={() => remove(f.id)}>
+                  <Button variant="danger" onClick={() => remove(f.id, f.label)}>
                     <Trash2 size={14} />
                   </Button>
                 </div>

@@ -1,11 +1,14 @@
 import { useEffect, useState } from "react";
 import { Cloud, Power, Save } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import { useStore } from "../store";
 import { api } from "../lib/api";
-import { Badge, Button, Card, Input, SectionTitle } from "../components/ui";
+import { Badge, Button, Card, Input, SectionTitle, Toggle } from "../components/ui";
+import { toast } from "../lib/toast";
 import type { S3Config } from "../lib/types";
 
 export function Settings() {
+  const { t } = useTranslation();
   const { device, s3Config, s3Online, refreshDevice, refreshTransports } =
     useStore();
 
@@ -18,13 +21,13 @@ export function Settings() {
     api.autostartEnabled().then(setAutostart).catch(() => {});
   }, []);
 
-  const toggleAutostart = async () => {
-    const next = !autostart;
+  const toggleAutostart = async (next: boolean) => {
     setAutostart(next);
     try {
       await api.setAutostart(next);
-    } catch {
+    } catch (e) {
       setAutostart(!next);
+      toast.error(String(e));
     }
   };
 
@@ -38,7 +41,6 @@ export function Settings() {
   });
   const [secret, setSecret] = useState("");
   const [s3Busy, setS3Busy] = useState(false);
-  const [s3Msg, setS3Msg] = useState<string | null>(null);
 
   useEffect(() => {
     if (device) setName(device.name);
@@ -53,6 +55,9 @@ export function Settings() {
     try {
       await api.setDeviceName(name);
       await refreshDevice();
+      toast.success(t("settings.deviceNameSuccess"));
+    } catch (e) {
+      toast.error(String(e));
     } finally {
       setSavingName(false);
     }
@@ -60,17 +65,16 @@ export function Settings() {
 
   const saveS3 = async () => {
     setS3Busy(true);
-    setS3Msg(null);
     try {
       await api.setS3Config(
         { ...s3, endpoint: s3.endpoint?.trim() ? s3.endpoint : null },
         secret,
       );
       setSecret("");
-      setS3Msg("Conectado correctamente.");
+      toast.success(t("settings.s3Success"));
       await refreshTransports();
     } catch (e) {
-      setS3Msg(`Error: ${e}`);
+      toast.error(t("settings.s3Error", { error: String(e) }));
     } finally {
       setS3Busy(false);
     }
@@ -86,60 +90,69 @@ export function Settings() {
   return (
     <div className="space-y-6">
       <div>
-        <SectionTitle title="Dispositivo" subtitle="Nombre visible para tus otros equipos." />
+        <SectionTitle title={t("settings.deviceTitle")} subtitle={t("settings.deviceSubtitle")} />
         <Card className="p-4">
-          <label className="mb-1 block text-xs text-slate-400">Nombre del dispositivo</label>
+          <label className="mb-1 block text-xs text-slate-500 dark:text-slate-400">
+            {t("settings.deviceNameLabel")}
+          </label>
           <div className="flex gap-2">
             <Input value={name} onChange={(e) => setName(e.target.value)} />
             <Button onClick={saveName} disabled={savingName || !name.trim()}>
-              <Save size={15} /> Guardar
+              <Save size={15} /> {t("common.save")}
             </Button>
           </div>
         </Card>
       </div>
 
       <div>
-        <SectionTitle title="Inicio con Windows" subtitle="Arranca Blackpixel Sync minimizado en la bandeja al iniciar sesión." />
+        <SectionTitle title={t("settings.startupTitle")} subtitle={t("settings.startupSubtitle")} />
         <Card className="flex items-center justify-between p-4">
           <div className="flex items-center gap-3">
-            <Power size={18} className={autostart ? "text-emerald-400" : "text-slate-500"} />
+            <Power
+              size={18}
+              className={autostart ? "text-emerald-500 dark:text-emerald-400" : "text-slate-400 dark:text-slate-500"}
+            />
             <div>
-              <p className="text-sm font-medium text-slate-100">Arranque automático</p>
-              <p className="text-xs text-slate-500">
-                {autostart ? "Activado" : "Desactivado"}
+              <p className="text-sm font-medium text-slate-900 dark:text-slate-100">
+                {t("settings.autostart")}
+              </p>
+              <p className="text-xs text-slate-500 dark:text-slate-500">
+                {autostart ? t("common.enabled") : t("common.disabled")}
               </p>
             </div>
           </div>
-          <button
-            onClick={toggleAutostart}
-            className={`relative h-6 w-11 rounded-full transition-colors ${autostart ? "bg-indigo-500" : "bg-slate-700"}`}
-            aria-label="Alternar arranque automático"
-          >
-            <span
-              className={`absolute top-0.5 h-5 w-5 rounded-full bg-white transition-transform ${autostart ? "translate-x-5" : "translate-x-0.5"}`}
-            />
-          </button>
+          <Toggle checked={autostart} onChange={toggleAutostart} label={t("settings.autostart")} />
         </Card>
       </div>
 
       <div>
         <SectionTitle
-          title="Relevo S3"
-          subtitle="Usa un bucket S3 como peer siempre disponible cuando tus equipos no coinciden encendidos."
-          action={<Badge tone={s3Online ? "green" : "slate"}>{s3Online ? "activo" : "inactivo"}</Badge>}
+          title={t("settings.s3Title")}
+          subtitle={t("settings.s3Subtitle")}
+          action={
+            <Badge tone={s3Online ? "green" : "slate"}>
+              {s3Online ? t("settings.s3Active") : t("settings.s3Inactive")}
+            </Badge>
+          }
         />
         <Card className="space-y-3 p-4">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block text-xs text-slate-400">Bucket</label>
+              <label className="mb-1 block text-xs text-slate-500 dark:text-slate-400">
+                {t("settings.bucket")}
+              </label>
               <Input value={s3.bucket} onChange={(e) => set({ bucket: e.target.value })} placeholder="mi-bucket" />
             </div>
             <div>
-              <label className="mb-1 block text-xs text-slate-400">Región</label>
+              <label className="mb-1 block text-xs text-slate-500 dark:text-slate-400">
+                {t("settings.region")}
+              </label>
               <Input value={s3.region} onChange={(e) => set({ region: e.target.value })} placeholder="eu-west-1" />
             </div>
             <div>
-              <label className="mb-1 block text-xs text-slate-400">Endpoint (opcional, S3-compatible)</label>
+              <label className="mb-1 block text-xs text-slate-500 dark:text-slate-400">
+                {t("settings.endpoint")}
+              </label>
               <Input
                 value={s3.endpoint ?? ""}
                 onChange={(e) => set({ endpoint: e.target.value })}
@@ -147,44 +160,42 @@ export function Settings() {
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs text-slate-400">Prefijo</label>
+              <label className="mb-1 block text-xs text-slate-500 dark:text-slate-400">
+                {t("settings.prefix")}
+              </label>
               <Input value={s3.prefix} onChange={(e) => set({ prefix: e.target.value })} placeholder="charlysync" />
             </div>
             <div>
-              <label className="mb-1 block text-xs text-slate-400">Access Key ID</label>
+              <label className="mb-1 block text-xs text-slate-500 dark:text-slate-400">
+                {t("settings.accessKey")}
+              </label>
               <Input value={s3.access_key_id} onChange={(e) => set({ access_key_id: e.target.value })} />
             </div>
             <div>
-              <label className="mb-1 block text-xs text-slate-400">
-                Secret Access Key
-                <span className="ml-1 text-slate-600">(se guarda en el almacén seguro de Windows)</span>
+              <label className="mb-1 block text-xs text-slate-500 dark:text-slate-400">
+                {t("settings.secretKey")}
+                <span className="ml-1 text-slate-400 dark:text-slate-600">{t("settings.secretKeyHint")}</span>
               </label>
               <Input
                 type="password"
                 value={secret}
                 onChange={(e) => setSecret(e.target.value)}
-                placeholder={s3Config ? "•••••••• (guardado)" : ""}
+                placeholder={s3Config ? t("settings.secretKeySaved") : ""}
               />
             </div>
           </div>
 
-          {s3Msg && (
-            <p className={`text-xs ${s3Msg.startsWith("Error") ? "text-rose-400" : "text-emerald-400"}`}>
-              {s3Msg}
-            </p>
-          )}
-
           <div className="flex justify-end gap-2">
             {s3Online && (
               <Button variant="ghost" onClick={disableS3}>
-                Desactivar
+                {t("settings.disable")}
               </Button>
             )}
             <Button
               onClick={saveS3}
               disabled={s3Busy || !s3.bucket || !s3.region || !s3.access_key_id}
             >
-              <Cloud size={15} /> {s3Busy ? "Conectando…" : "Guardar y conectar"}
+              <Cloud size={15} /> {s3Busy ? t("settings.connecting") : t("settings.saveAndConnect")}
             </Button>
           </div>
         </Card>
