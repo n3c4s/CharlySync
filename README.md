@@ -6,6 +6,8 @@
 
 Mantén tus carpetas idénticas en todos tus PCs, automáticamente y sin depender de servicios de terceros como Dropbox.
 
+[![CI](https://github.com/n3c4s/CharlySync/actions/workflows/ci.yml/badge.svg)](https://github.com/n3c4s/CharlySync/actions/workflows/ci.yml)
+[![Release](https://github.com/n3c4s/CharlySync/actions/workflows/release.yml/badge.svg)](https://github.com/n3c4s/CharlySync/actions/workflows/release.yml)
 [![Web](https://img.shields.io/badge/web-blackpixel.one-6366f1)](https://blackpixel.one)
 [![Plataforma](https://img.shields.io/badge/plataforma-Windows-0078D6)](#)
 [![Licencia](https://img.shields.io/badge/licencia-MIT-green)](#licencia)
@@ -33,17 +35,38 @@ ceder sus archivos a la nube de otros.
 - **Tus claves, tu confianza**: cada dispositivo tiene una identidad ed25519 y se agrupan en
   un "cluster" con secreto compartido. Las conexiones QUIC van autenticadas mutuamente.
 
+## Descargar
+
+La última versión instalable para Windows se publica automáticamente en
+**[Releases](https://github.com/n3c4s/CharlySync/releases)** cada vez que se etiqueta una
+versión (ver [CI/CD](#cicd-con-github-actions)). Descarga el `.exe` (`Blackpixel Sync_x.y.z_x64-setup.exe`)
+y ejecútalo; no requiere permisos de administrador (se instala solo para tu usuario).
+
+> **Nota sobre SmartScreen:** el instalador no está firmado con un certificado de código
+> (firmar cuesta dinero y no es necesario para un proyecto personal/open-source). Es normal
+> que Windows muestre "Windows protegió tu PC" la primera vez. Pulsa **Más información** →
+> **Ejecutar de todas formas** para continuar. El instalador y el `.exe` interno se llaman
+> siempre **Blackpixel Sync**.
+
 ## Características
 
+- Interfaz **bilingüe (Español/Inglés)**, con detección automática del idioma de Windows y
+  selector manual (también localiza el menú de la bandeja del sistema).
+- **Modo claro y oscuro**, con selector en la barra lateral.
 - Sincronización bidireccional en tiempo real (watcher del sistema de archivos con debounce).
 - Índice local en SQLite con hashing **BLAKE3** → deduplicación por contenido.
 - **Version vectors** por archivo para detectar ediciones concurrentes.
 - Borrados propagados con *tombstones* (no "resucitan" archivos).
+- **Pausar/reanudar la sincronización** de cada carpeta de forma individual.
+- **Arrastrar y soltar** una carpeta del explorador para añadirla.
+- Buscador/filtro en las listas de carpetas y dispositivos, notificaciones *toast* y
+  confirmaciones antes de eliminar carpetas o dispositivos.
+- **Notificaciones nativas de Windows** ante conflictos o errores de sincronización.
 - Integración con Windows: **icono en la bandeja**, cierre a bandeja (sigue sincronizando en
   segundo plano) y **arranque automático** opcional al iniciar sesión.
 - Credenciales S3 guardadas en el **Almacén de credenciales de Windows**, nunca en texto plano.
-- UI moderna (React + Tailwind) con panel de estado, gestión de carpetas/dispositivos y
-  resolución de conflictos.
+- UI moderna (React + Tailwind) con panel de estado, gestión de carpetas/dispositivos,
+  resolución de conflictos y mini-gráfico de actividad reciente.
 
 ## Arquitectura
 
@@ -70,7 +93,7 @@ flowchart TB
 |---|---|
 | Backend / motor | Rust |
 | Escritorio | [Tauri 2](https://tauri.app/) |
-| UI | React + TypeScript + Vite + Tailwind CSS |
+| UI | React + TypeScript + Vite + Tailwind CSS + react-i18next |
 | Transporte P2P | iroh (QUIC, relays, descubrimiento) |
 | Almacenamiento de respaldo | S3 / S3-compatible vía `object_store` |
 | Índice | SQLite (`rusqlite`) + hashing BLAKE3 |
@@ -89,8 +112,10 @@ flowchart TB
 │       ├── transport_s3.rs    # Backend S3 (object_store)
 │       ├── sync_engine.rs     # Lógica de decisiones de sync y conflictos
 │       └── engine.rs          # Orquestador
-├── src-tauri/            # App Tauri (comandos + eventos hacia la UI)
-└── src/                  # Frontend React
+├── src-tauri/            # App Tauri (comandos + eventos hacia la UI, tray, notificaciones)
+├── src/                  # Frontend React
+│   └── i18n/                  # Diccionarios ES/EN (react-i18next)
+└── .github/workflows/    # CI (build/check) y Release (instalador de Windows)
 ```
 
 > El nombre interno de los *crates* de Rust (`charly-core`) y del protocolo P2P se mantiene
@@ -113,7 +138,7 @@ npm install
 npm run tauri dev
 ```
 
-## Compilar el instalador
+## Compilar el instalador localmente
 
 ```bash
 npm run tauri build
@@ -122,17 +147,36 @@ npm run tauri build
 El instalador NSIS (instalación por usuario, sin permisos de administrador) se genera en:
 
 ```
-src-tauri/target/release/bundle/nsis/Blackpixel Sync_0.1.0_x64-setup.exe
+src-tauri/target/release/bundle/nsis/Blackpixel Sync_<version>_x64-setup.exe
+```
+
+## CI/CD con GitHub Actions
+
+El repositorio incluye dos workflows en [.github/workflows](.github/workflows):
+
+- **[`ci.yml`](.github/workflows/ci.yml)**: en cada push/PR a `main`, compila el frontend
+  (`npm run build`) y valida el workspace de Rust (`cargo check --workspace`). Rápido, no
+  genera el instalador.
+- **[`release.yml`](.github/workflows/release.yml)**: al empujar una etiqueta `vX.Y.Z` (o
+  ejecutarlo manualmente desde la pestaña *Actions*), compila el instalador NSIS completo con
+  [`tauri-apps/tauri-action`](https://github.com/tauri-apps/tauri-action) y lo publica como
+  borrador de **Release** en GitHub, listo para revisar y publicar.
+
+Para sacar una nueva versión:
+
+```bash
+git tag v0.2.0
+git push origin v0.2.0
 ```
 
 ## Uso (emparejar dos PCs)
 
-1. Abre Blackpixel Sync en el **primer PC** → **Dispositivos** → *Crear cluster*. Copia el
-   código del cluster.
-2. En el **segundo PC** → **Dispositivos** → *Unirse a un cluster* y pega el código.
+1. Abre Blackpixel Sync en el **primer PC** → **Dispositivos** → *Crear clúster*. Copia el
+   código del clúster.
+2. En el **segundo PC** → **Dispositivos** → *Unirse a un clúster* y pega el código.
 3. Intercambia los **Node ID** de ambos equipos (botón de copiar) y añádelos como *peers*.
-4. En **Carpetas**, añade una carpeta en el primer PC; en el segundo, enlázala con el mismo
-   **ID de carpeta**.
+4. En **Carpetas**, añade una carpeta en el primer PC (o arrástrala desde el explorador);
+   en el segundo, enlázala con el mismo **ID de carpeta**.
 5. (Opcional) En **Ajustes**, configura un bucket **S3** como relevo para cuando los equipos
    no estén encendidos a la vez, y activa el **arranque automático**.
 
