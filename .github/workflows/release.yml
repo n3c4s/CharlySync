@@ -1,6 +1,7 @@
 name: Release
 
-# Builds the Windows installer and attaches it to a GitHub Release.
+# Builds the Windows installer (.exe) and the macOS disk image (.dmg, Apple
+# Silicon) and attaches both to a GitHub Release.
 # Trigger by pushing a tag like `v0.2.0`, or run manually from the Actions tab.
 on:
   push:
@@ -12,12 +13,24 @@ permissions:
 
 jobs:
   release:
-    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows-latest
+            args: ""
+            rust_target: ""
+          - platform: macos-14 # Apple Silicon (M1 and above).
+            args: "--target aarch64-apple-darwin"
+            rust_target: aarch64-apple-darwin
+    runs-on: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@v4
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust_target }}
 
       - name: Cache Rust
         uses: Swatinem/rust-cache@v2
@@ -40,3 +53,4 @@ jobs:
           releaseName: "Blackpixel Sync ${{ github.ref_name }}"
           releaseDraft: true
           prerelease: false
+          args: ${{ matrix.args }}

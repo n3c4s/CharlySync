@@ -54,7 +54,7 @@ export const api = {
   resolveConflict: (folderId: string, conflictRel: string, keepConflict: boolean) =>
     invoke<void>("resolve_conflict", { folderId, conflictRel, keepConflict }),
 
-  // Windows integration
+  // OS integration
   autostartEnabled: () => invoke<boolean>("autostart_enabled"),
   setAutostart: (enabled: boolean) =>
     invoke<void>("set_autostart", { enabled }),

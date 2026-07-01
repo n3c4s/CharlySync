@@ -15,7 +15,8 @@ fn err_string(e: impl std::fmt::Display) -> String {
     e.to_string()
 }
 
-/// Windows Credential Manager service name for stored secrets.
+/// OS credential store service name for stored secrets (Windows Credential
+/// Manager, macOS Keychain, etc. depending on the platform).
 const KEYRING_SERVICE: &str = "Blackpixel Sync";
 
 /// The credential-store entry holding the S3 secret access key for `key_id`.
@@ -183,14 +184,14 @@ pub fn resolve_conflict(
         .map_err(err_string)
 }
 
-/// Whether Blackpixel Sync is registered to launch automatically when Windows starts.
+/// Whether Blackpixel Sync is registered to launch automatically on sign-in.
 #[tauri::command]
 pub fn autostart_enabled(app: tauri::AppHandle) -> Result<bool, String> {
     use tauri_plugin_autostart::ManagerExt;
     app.autolaunch().is_enabled().map_err(err_string)
 }
 
-/// Enable or disable launching Blackpixel Sync on Windows startup.
+/// Enable or disable launching Blackpixel Sync automatically on sign-in.
 #[tauri::command]
 pub fn set_autostart(app: tauri::AppHandle, enabled: bool) -> Result<(), String> {
     use tauri_plugin_autostart::ManagerExt;

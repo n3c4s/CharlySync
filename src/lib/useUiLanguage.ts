@@ -4,7 +4,7 @@ import { api } from "./api";
 import type { SupportedLanguage } from "../i18n";
 
 /**
- * Wraps i18next's active language and keeps the native Windows tray menu in
+ * Wraps i18next's active language and keeps the native tray/menu-bar menu in
  * sync, since that menu is rendered by Rust and can't read i18next directly.
  */
 export function useUiLanguage() {

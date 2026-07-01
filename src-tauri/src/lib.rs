@@ -34,7 +34,7 @@ pub(crate) fn tray_labels(lang: &str) -> (&'static str, &'static str, &'static s
     }
 }
 
-/// Best-effort detection of the Windows UI language, used only to pick the
+/// Best-effort detection of the OS UI language, used only to pick the
 /// tray's initial text before the frontend reports its resolved i18n locale.
 fn detect_system_lang() -> String {
     sys_locale::get_locale().unwrap_or_else(|| "es".to_string())
@@ -110,7 +110,8 @@ pub fn run() {
             let tray = setup_tray(app.handle())?;
             app.manage(tray);
             // Anchor all persistent state under the platform app-data dir,
-            // e.g. %APPDATA%/one.blackpixel.sync on Windows.
+            // e.g. %APPDATA%/one.blackpixel.sync on Windows or
+            // ~/Library/Application Support/one.blackpixel.sync on macOS.
             let data_dir = app.path().app_data_dir()?;
             let engine = Engine::load(data_dir)?;
             tracing::info!(node_id = %engine.device_info().node_id, "engine initialized");

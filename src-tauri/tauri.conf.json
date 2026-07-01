@@ -26,7 +26,6 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis"],
     "publisher": "Blackpixel",
     "category": "Utility",
     "shortDescription": "Sincronización P2P + S3 entre tus PCs",
@@ -37,11 +36,6 @@
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ],
-    "windows": {
-      "nsis": {
-        "installMode": "currentUser"
-      }
-    }
+    ]
   }
 }
