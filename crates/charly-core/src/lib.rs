@@ -11,6 +11,7 @@
 //! - [`transport`]: P2P (iroh) and S3 (object_store) transports.
 
 pub mod config;
+pub mod crypto;
 pub mod engine;
 pub mod error;
 pub mod identity;

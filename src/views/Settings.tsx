@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Cloud, Power, Save } from "lucide-react";
+import { Cloud, Lock, Power, Save } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useStore } from "../store";
 import { api } from "../lib/api";
@@ -86,6 +86,28 @@ export function Settings() {
   };
 
   const set = (patch: Partial<S3Config>) => setS3((s) => ({ ...s, ...patch }));
+
+  const [e2eConfigured, setE2eConfigured] = useState(false);
+  const [e2ePass, setE2ePass] = useState("");
+  const [e2eBusy, setE2eBusy] = useState(false);
+
+  useEffect(() => {
+    api.e2eStatus().then(setE2eConfigured).catch(() => {});
+  }, []);
+
+  const saveE2e = async () => {
+    setE2eBusy(true);
+    try {
+      await api.setE2eKey(e2ePass);
+      setE2eConfigured(e2ePass.trim().length > 0);
+      setE2ePass("");
+      toast.success(t("settings.e2eSuccess"));
+    } catch (e) {
+      toast.error(String(e));
+    } finally {
+      setE2eBusy(false);
+    }
+  };
 
   return (
     <div className="space-y-6">
@@ -198,6 +220,39 @@ export function Settings() {
               <Cloud size={15} /> {s3Busy ? t("settings.connecting") : t("settings.saveAndConnect")}
             </Button>
           </div>
+        </Card>
+      </div>
+      <div>
+        <SectionTitle
+          title={t("settings.e2eTitle")}
+          subtitle={t("settings.e2eSubtitle")}
+          action={
+            <Badge tone={e2eConfigured ? "green" : "slate"}>
+              <Lock size={12} />
+              {e2eConfigured ? t("settings.e2eActive") : t("settings.e2eInactive")}
+            </Badge>
+          }
+        />
+        <Card className="space-y-3 p-4">
+          <div>
+            <label className="mb-1 block text-xs text-slate-500 dark:text-slate-400">
+              {t("settings.e2eKeyLabel")}
+            </label>
+            <div className="flex gap-2">
+              <Input
+                type="password"
+                value={e2ePass}
+                onChange={(e) => setE2ePass(e.target.value)}
+                placeholder={e2eConfigured ? t("settings.secretKeySaved") : ""}
+              />
+              <Button onClick={saveE2e} disabled={e2eBusy || !e2ePass.trim()}>
+                <Lock size={15} /> {t("common.save")}
+              </Button>
+            </div>
+          </div>
+          <p className="text-xs text-amber-600 dark:text-amber-400">
+            {t("settings.e2eWarning")}
+          </p>
         </Card>
       </div>
     </div>

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Folder, FolderPlus, Link2, RefreshCw, Trash2 } from "lucide-react";
+import { Folder, FolderPlus, Link2, Lock, LockOpen, RefreshCw, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { useStore } from "../store";
@@ -52,6 +52,29 @@ export function Folders() {
       .then((u) => (unlisten = u));
     return () => unlisten?.();
   }, []);
+
+  const toggleEncrypted = async (f: { id: string; label: string; encrypted: boolean }) => {
+    const enabling = !f.encrypted;
+    const ok = await confirmAction({
+      title: enabling
+        ? t("folders.encryptConfirmTitle", { label: f.label })
+        : t("folders.decryptConfirmTitle", { label: f.label }),
+      message: enabling
+        ? t("folders.encryptConfirmMessage")
+        : t("folders.decryptConfirmMessage"),
+      danger: !enabling,
+    });
+    if (!ok) return;
+    try {
+      await api.setFolderEncrypted(f.id, enabling);
+      await refreshFolders();
+      toast.success(
+        enabling ? t("folders.encryptOnSuccess") : t("folders.encryptOffSuccess"),
+      );
+    } catch (e) {
+      toast.error(String(e));
+    }
+  };
 
   const pick = async () => {
     const dir = await api.pickDirectory();
@@ -239,6 +262,11 @@ export function Folders() {
                     <Badge tone={f.enabled ? "green" : "slate"}>
                       {f.enabled ? t("folders.toggleOn") : t("folders.toggleOff")}
                     </Badge>
+                    {f.encrypted && (
+                      <Badge tone="indigo">
+                        <Lock size={11} /> {t("folders.encrypted")}
+                      </Badge>
+                    )}
                   </div>
                   <p className="mt-1 truncate text-xs text-slate-500 dark:text-slate-500">
                     {f.path}
@@ -266,6 +294,13 @@ export function Folders() {
                     onChange={(next) => toggleEnabled(f.id, next)}
                     label={f.enabled ? t("folders.toggleOn") : t("folders.toggleOff")}
                   />
+                  <Button
+                    variant={f.encrypted ? "subtle" : "ghost"}
+                    onClick={() => toggleEncrypted(f)}
+                    title={f.encrypted ? t("folders.encryptOff") : t("folders.encryptOn")}
+                  >
+                    {f.encrypted ? <Lock size={14} /> : <LockOpen size={14} />}
+                  </Button>
                   <Button variant="ghost" onClick={() => scan(f.id)} title={t("folders.scanTitle")}>
                     <RefreshCw size={14} />
                   </Button>

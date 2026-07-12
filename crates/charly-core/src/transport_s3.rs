@@ -59,6 +59,9 @@ const MAX_VERSIONS: usize = 10;
 pub struct Manifest {
     pub version: u32,
     pub root: String,
+    /// Whether this device uploaded the folder's contents E2E-encrypted.
+    #[serde(default)]
+    pub encrypted: bool,
     pub files: Vec<IndexedFile>,
 }
 
@@ -175,11 +178,13 @@ impl S3Backend {
         device_id: &str,
         folder_id: &str,
         root: &str,
+        encrypted: bool,
         files: &[IndexedFile],
     ) -> Result<()> {
         let manifest = Manifest {
             version: 2,
             root: root.to_string(),
+            encrypted,
             files: files.to_vec(),
         };
         let body = serde_json::to_vec(&manifest)?;
@@ -483,6 +488,21 @@ impl S3Backend {
         self.join(&["folders", path]).as_ref().to_string()
     }
 
+    /// Explorer path of a full object key, whether it points at a live
+    /// object (`folders/<path>`) or a stored version
+    /// (`versions/<path>/<ts>`, timestamp dropped). `None` for foreign keys.
+    pub fn explorer_path_of_key(&self, key: &str) -> Option<String> {
+        let live_base = format!("{}/", self.join(&["folders"]).as_ref());
+        if let Some(p) = key.strip_prefix(&live_base) {
+            return Some(p.to_string());
+        }
+        let version_base = format!("{}/", self.join(&["versions"]).as_ref());
+        if let Some(p) = key.strip_prefix(&version_base) {
+            return p.rsplit_once('/').map(|(path, _ts)| path.to_string());
+        }
+        None
+    }
+
     /// Delete an arbitrary object by full key (explorer operations).
     pub async fn delete_key(&self, key: &str) -> Result<()> {
         let path = ObjPath::parse(key).map_err(|e| map_err("key", e))?;
@@ -719,7 +739,10 @@ mod tests {
     async fn manifests_round_trip_between_devices() {
         let (_store, backend) = mem_backend();
         let files = vec![sample_file("a.txt", "h1"), sample_file("b/c.txt", "h2")];
-        backend.put_index("dev-a", "folder1", "Docs", &files).await.unwrap();
+        backend
+            .put_index("dev-a", "folder1", "Docs", false, &files)
+            .await
+            .unwrap();
 
         // The uploading device is excluded from its own listing.
         assert!(backend

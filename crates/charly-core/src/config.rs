@@ -54,6 +54,9 @@ pub struct FolderConfig {
     /// Whether syncing is currently enabled for this folder.
     #[serde(default = "default_true")]
     pub enabled: bool,
+    /// Whether contents are end-to-end encrypted in the S3 bucket.
+    #[serde(default)]
+    pub encrypted: bool,
 }
 
 fn default_true() -> bool {

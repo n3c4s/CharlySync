@@ -42,6 +42,9 @@ struct EngineInner {
     /// Set when local changes are detected; the sync loop reacts within
     /// seconds instead of waiting for the next full interval.
     dirty: std::sync::atomic::AtomicBool,
+    /// E2E master passphrase, held only in memory (persisted by the shell in
+    /// the OS credential store, never in config).
+    e2e: Mutex<Option<String>>,
     /// Per-folder timestamp (ms) of the last completed sync pass.
     last_synced: Mutex<std::collections::HashMap<String, i64>>,
 }
@@ -240,6 +243,7 @@ impl Engine {
                 s3: Mutex::new(None),
                 sync_task: Mutex::new(None),
                 dirty: std::sync::atomic::AtomicBool::new(false),
+                e2e: Mutex::new(None),
                 last_synced: Mutex::new(std::collections::HashMap::new()),
             }),
         })
@@ -357,6 +361,7 @@ impl Engine {
             label: label.into(),
             path: path.into(),
             enabled: true,
+            encrypted: false,
         };
         {
             let mut state = self.state_mut();
@@ -383,6 +388,7 @@ impl Engine {
             label: label.into(),
             path: path.into(),
             enabled: true,
+            encrypted: false,
         };
         {
             let mut state = self.state_mut();
@@ -739,6 +745,94 @@ impl Engine {
         self.inner.index.upsert(folder_id, &entry)
     }
 
+    /// Provide (or clear) the E2E master passphrase for this run.
+    pub fn set_e2e_master(&self, master: Option<String>) {
+        *self.inner.e2e.lock().unwrap() = master.filter(|m| !m.is_empty());
+        // Encrypted folders may have been skipped while the key was missing.
+        self.inner
+            .dirty
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Whether an E2E master passphrase is currently available.
+    pub fn e2e_configured(&self) -> bool {
+        self.inner.e2e.lock().unwrap().is_some()
+    }
+
+    /// Toggle end-to-end encryption for a folder. Contents re-upload in the
+    /// new form on the next sync pass.
+    pub fn set_folder_encrypted(&self, id: &str, encrypted: bool) -> Result<()> {
+        if encrypted && !self.e2e_configured() {
+            return Err(CoreError::Config("set the E2E key in Settings first".into()));
+        }
+        {
+            let mut state = self.state_mut();
+            let folder = state
+                .config
+                .folders
+                .iter_mut()
+                .find(|f| f.id == id)
+                .ok_or_else(|| CoreError::Config(format!("unknown folder: {id}")))?;
+            folder.encrypted = encrypted;
+            self.persist_config(&state)?;
+        }
+        self.inner
+            .dirty
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+        Ok(())
+    }
+
+    /// The derived encryption key for a folder, if it is E2E-encrypted.
+    /// Errors when the folder is encrypted but no master key is available.
+    fn folder_enc_key(&self, folder_id: &str) -> Result<Option<[u8; 32]>> {
+        match self.folders().into_iter().find(|f| f.id == folder_id) {
+            Some(f) if f.encrypted => {
+                let master = self
+                    .inner
+                    .e2e
+                    .lock()
+                    .unwrap()
+                    .clone()
+                    .ok_or_else(|| CoreError::Config("E2E key not set".into()))?;
+                Ok(Some(crate::crypto::folder_key(&master, &f.id)))
+            }
+            _ => Ok(None),
+        }
+    }
+
+    /// Scratch path for staging encrypted uploads/downloads.
+    fn crypto_temp(&self, tag: &str) -> std::path::PathBuf {
+        let dir = self.inner.paths.blobs_dir();
+        let _ = std::fs::create_dir_all(&dir);
+        dir.join(format!("e2e-{}-{}.tmp", tag, now_ms()))
+    }
+
+    /// Download one file from the bucket, decrypting when the folder is E2E.
+    async fn s3_fetch_file(
+        &self,
+        backend: &S3Backend,
+        peer_root: &str,
+        rel: &str,
+        dest: &std::path::Path,
+        dec_key: Option<&[u8; 32]>,
+        on_bytes: Option<crate::transport_s3::ByteProgress>,
+    ) -> Result<bool> {
+        match dec_key {
+            None => backend.get_file_to(peer_root, rel, dest, on_bytes).await,
+            Some(key) => {
+                let tmp = self.crypto_temp("dl");
+                let got = backend.get_file_to(peer_root, rel, &tmp, on_bytes).await?;
+                if !got {
+                    let _ = tokio::fs::remove_file(&tmp).await;
+                    return Ok(false);
+                }
+                let res = crate::crypto::decrypt_file(key, &tmp, dest).await;
+                let _ = tokio::fs::remove_file(&tmp).await;
+                res.map(|_| true)
+            }
+        }
+    }
+
     /// Record that a folder completed a sync pass just now.
     fn mark_synced(&self, folder_id: &str) {
         self.inner
@@ -867,7 +961,31 @@ impl Engine {
         let backend = self
             .s3_backend()
             .ok_or_else(|| CoreError::Config("S3 relay is not connected".into()))?;
-        if !backend.download_to(key, &dest).await? {
+
+        // Objects that belong to an E2E folder decrypt on the way out.
+        let dec_key = match backend
+            .explorer_path_of_key(key)
+            .and_then(|p| p.split('/').next().map(str::to_string))
+            .and_then(|label| self.folders().into_iter().find(|f| f.label == label))
+        {
+            Some(folder) => self.folder_enc_key(&folder.id)?,
+            None => None,
+        };
+
+        let got = match dec_key {
+            None => backend.download_to(key, &dest).await?,
+            Some(k) => {
+                let tmp = self.crypto_temp("dl");
+                let got = backend.download_to(key, &tmp).await?;
+                if got {
+                    let res = crate::crypto::decrypt_file(&k, &tmp, &dest).await;
+                    let _ = tokio::fs::remove_file(&tmp).await;
+                    res?;
+                }
+                got
+            }
+        };
+        if !got {
             return Err(CoreError::Config(format!("object not found: {key}")));
         }
         Ok(())
@@ -1002,8 +1120,12 @@ impl Engine {
         backend.restore_version(path, version_key).await?;
 
         if let Some((folder_id, local)) = self.explorer_to_local(path) {
+            let dec_key = self.folder_enc_key(&folder_id)?;
             // file_path("", path) resolves to the same live key.
-            if backend.get_file_to("", path, &local, None).await? {
+            if self
+                .s3_fetch_file(&backend, "", path, &local, dec_key.as_ref(), None)
+                .await?
+            {
                 self.propagate_local_change(&folder_id).await?;
             }
         }
@@ -1075,20 +1197,41 @@ impl Engine {
         };
         let root = self.folder_path(folder_id)?;
         let device = self.local_device_id();
+        let folder_cfg = self.folders().into_iter().find(|f| f.id == folder_id);
         // The readable directory name this folder's contents live under in
         // the bucket (folders/<content_root>/...).
-        let content_root = self
-            .folders()
-            .into_iter()
-            .find(|f| f.id == folder_id)
-            .map(|f| f.label)
+        let content_root = folder_cfg
+            .as_ref()
+            .map(|f| f.label.clone())
             .unwrap_or_else(|| folder_id.to_string());
+        let encrypted = folder_cfg.as_ref().is_some_and(|f| f.encrypted);
+        let enc_key = match self.folder_enc_key(folder_id) {
+            Ok(k) => k,
+            Err(_) => {
+                self.emit(EngineEvent::Log {
+                    level: "error".into(),
+                    message: format!(
+                        "folder '{content_root}' is E2E-encrypted but no key is set; skipping"
+                    ),
+                });
+                return Ok(SyncStats::default());
+            }
+        };
+        // Metadata stamp: encrypted objects are tagged so toggling encryption
+        // forces a re-upload in the new form.
+        let meta_of = |hash: &str| {
+            if encrypted {
+                format!("e2e:{hash}")
+            } else {
+                hash.to_string()
+            }
+        };
 
         // --- Push: upload our manifest and any changed files, and drop
         // deleted files from the bucket so it mirrors the folder.
         let local_index = self.inner.index.list_all(folder_id)?;
         backend
-            .put_index(&device, folder_id, &content_root, &local_index)
+            .put_index(&device, folder_id, &content_root, encrypted, &local_index)
             .await?;
         let remote_objects = backend.list_root(&content_root).await?;
         let mut to_upload: Vec<(&IndexedFile, std::path::PathBuf)> = Vec::new();
@@ -1113,7 +1256,7 @@ impl Engine {
             }
             let remote_size = remote_objects.get(&f.rel_path).copied();
             if backend
-                .file_is_current(&content_root, &f.rel_path, &f.hash, remote_size)
+                .file_is_current(&content_root, &f.rel_path, &meta_of(&f.hash), remote_size)
                 .await
             {
                 continue;
@@ -1140,10 +1283,37 @@ impl Engine {
                         tracing::warn!("version snapshot {} failed: {e}", f.rel_path);
                     }
                 }
-                if let Err(e) = backend
-                    .put_file(&content_root, &f.rel_path, &f.hash, &p, Some(progress.byte_fn()))
-                    .await
-                {
+                let upload_result = if let Some(key) = &enc_key {
+                    // Seal to a scratch file, upload the ciphertext, clean up.
+                    let tmp = self.crypto_temp("up");
+                    let res = match crate::crypto::encrypt_file(key, &p, &tmp).await {
+                        Ok(()) => {
+                            backend
+                                .put_file(
+                                    &content_root,
+                                    &f.rel_path,
+                                    &meta_of(&f.hash),
+                                    &tmp,
+                                    Some(progress.byte_fn()),
+                                )
+                                .await
+                        }
+                        Err(e) => Err(e),
+                    };
+                    let _ = tokio::fs::remove_file(&tmp).await;
+                    res
+                } else {
+                    backend
+                        .put_file(
+                            &content_root,
+                            &f.rel_path,
+                            &meta_of(&f.hash),
+                            &p,
+                            Some(progress.byte_fn()),
+                        )
+                        .await
+                };
+                if let Err(e) = upload_result {
                     tracing::warn!("upload {} failed: {e}", f.rel_path);
                 }
                 progress.file_done();
@@ -1155,6 +1325,25 @@ impl Engine {
         let remotes = backend.list_device_indexes(folder_id, &device).await?;
         for (peer_device, manifest) in remotes {
             let peer_root = manifest.root.clone();
+            // Contents another device uploaded encrypted need our derived
+            // key even if this device hasn't flagged the folder yet.
+            let pull_key: Option<[u8; 32]> = if manifest.encrypted {
+                match (&enc_key, self.inner.e2e.lock().unwrap().clone()) {
+                    (Some(k), _) => Some(*k),
+                    (None, Some(master)) => Some(crate::crypto::folder_key(&master, folder_id)),
+                    (None, None) => {
+                        self.emit(EngineEvent::Log {
+                            level: "error".into(),
+                            message: format!(
+                                "'{peer_root}' is E2E-encrypted by another device; set the key in Settings"
+                            ),
+                        });
+                        continue;
+                    }
+                }
+            } else {
+                None
+            };
             // Decide everything first so download totals are known up front
             // (rel_paths are unique within one manifest, so deciding before
             // applying yields the same outcomes as interleaving).
@@ -1186,8 +1375,15 @@ impl Engine {
                         if let Some(p) = &progress {
                             p.start_file(&remote.rel_path);
                         }
-                        if backend
-                            .get_file_to(&peer_root, &remote.rel_path, &dest, byte_fn.clone())
+                        if self
+                            .s3_fetch_file(
+                                &backend,
+                                &peer_root,
+                                &remote.rel_path,
+                                &dest,
+                                pull_key.as_ref(),
+                                byte_fn.clone(),
+                            )
                             .await?
                         {
                             self.record_present(folder_id, &remote, version)?;
@@ -1207,8 +1403,15 @@ impl Engine {
                         if let Some(p) = &progress {
                             p.start_file(&remote.rel_path);
                         }
-                        if backend
-                            .get_file_to(&peer_root, &remote.rel_path, &dest, byte_fn.clone())
+                        if self
+                            .s3_fetch_file(
+                                &backend,
+                                &peer_root,
+                                &remote.rel_path,
+                                &dest,
+                                pull_key.as_ref(),
+                                byte_fn.clone(),
+                            )
                             .await?
                         {
                             self.record_present(folder_id, &remote, version)?;

@@ -17,6 +17,7 @@ export interface FolderConfig {
   label: string;
   path: string;
   enabled: boolean;
+  encrypted: boolean;
 }
 
 // FolderStatus flattens FolderConfig and adds stats.

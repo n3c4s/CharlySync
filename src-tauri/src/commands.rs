@@ -24,6 +24,11 @@ pub fn s3_secret_entry(key_id: &str) -> keyring::Result<keyring::Entry> {
     keyring::Entry::new(KEYRING_SERVICE, &format!("s3:{key_id}"))
 }
 
+/// The credential-store entry holding the E2E master passphrase.
+pub fn e2e_entry() -> keyring::Result<keyring::Entry> {
+    keyring::Entry::new(KEYRING_SERVICE, "e2e-master")
+}
+
 #[tauri::command]
 pub fn core_version() -> String {
     charly_core::core_version().to_string()
@@ -229,6 +234,38 @@ pub async fn s3_delete(
 ) -> Result<(), String> {
     let engine = engine.inner().clone();
     engine.s3_delete_entry(&path, is_dir).await.map_err(err_string)
+}
+
+/// Whether an E2E master key is currently loaded.
+#[tauri::command]
+pub fn e2e_status(engine: State<'_, Engine>) -> bool {
+    engine.e2e_configured()
+}
+
+/// Set (or clear, with an empty string) the E2E master passphrase. It lives
+/// in the OS credential store and in engine memory, never in config files.
+#[tauri::command]
+pub fn set_e2e_key(engine: State<'_, Engine>, passphrase: String) -> Result<(), String> {
+    let passphrase = passphrase.trim().to_string();
+    let entry = e2e_entry().map_err(err_string)?;
+    if passphrase.is_empty() {
+        let _ = entry.delete_credential();
+        engine.set_e2e_master(None);
+    } else {
+        entry.set_password(&passphrase).map_err(err_string)?;
+        engine.set_e2e_master(Some(passphrase));
+    }
+    Ok(())
+}
+
+/// Toggle end-to-end encryption for one folder.
+#[tauri::command]
+pub fn set_folder_encrypted(
+    engine: State<'_, Engine>,
+    id: String,
+    encrypted: bool,
+) -> Result<(), String> {
+    engine.set_folder_encrypted(&id, encrypted).map_err(err_string)
 }
 
 /// Stored versions of a file (newest first).

@@ -64,6 +64,13 @@ export const api = {
   s3Restore: (path: string, versionKey: string) =>
     invoke<void>("s3_restore", { path, versionKey }),
 
+  // End-to-end encryption
+  e2eStatus: () => invoke<boolean>("e2e_status"),
+  setE2eKey: (passphrase: string) =>
+    invoke<void>("set_e2e_key", { passphrase }),
+  setFolderEncrypted: (id: string, encrypted: boolean) =>
+    invoke<void>("set_folder_encrypted", { id, encrypted }),
+
   // Conflicts
   listConflicts: (folderId: string) =>
     invoke<ConflictEntry[]>("list_conflicts", { folderId }),

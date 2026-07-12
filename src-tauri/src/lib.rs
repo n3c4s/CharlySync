@@ -116,6 +116,13 @@ pub fn run() {
             let engine = Engine::load(data_dir)?;
             tracing::info!(node_id = %engine.device_info().node_id, "engine initialized");
 
+            // Load the E2E master passphrase from the credential store, if set.
+            if let Ok(entry) = commands::e2e_entry() {
+                if let Ok(passphrase) = entry.get_password() {
+                    engine.set_e2e_master(Some(passphrase));
+                }
+            }
+
             // Forward engine events to the webview.
             let app_handle = app.handle().clone();
             let mut rx = engine.subscribe();
@@ -205,6 +212,9 @@ pub fn run() {
             commands::s3_list_versions,
             commands::s3_list_trash,
             commands::s3_restore,
+            commands::e2e_status,
+            commands::set_e2e_key,
+            commands::set_folder_encrypted,
             commands::list_conflicts,
             commands::resolve_conflict,
             commands::autostart_enabled,

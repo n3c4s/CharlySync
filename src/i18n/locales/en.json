@@ -84,7 +84,16 @@
     "dropHint": "Drop the folder here to add it",
     "scanTitle": "Scan now",
     "lastSync": "synced {{time}}",
-    "neverSynced": "not synced yet"
+    "neverSynced": "not synced yet",
+    "encrypted": "Encrypted",
+    "encryptOn": "Enable E2E encryption",
+    "encryptOff": "Disable E2E encryption",
+    "encryptConfirmTitle": "Encrypt \"{{label}}\" in the cloud?",
+    "encryptConfirmMessage": "Contents will upload end-to-end encrypted with your key. File names stay visible. All your devices need the same E2E key, and these files will no longer open from the Backblaze web UI. Everything re-uploads encrypted on the next sync.",
+    "decryptConfirmTitle": "Remove encryption from \"{{label}}\"?",
+    "decryptConfirmMessage": "Contents will re-upload unencrypted and become readable to anyone with bucket access.",
+    "encryptOnSuccess": "Encryption enabled; re-uploading on next sync",
+    "encryptOffSuccess": "Encryption disabled; re-uploading on next sync"
   },
   "devices": {
     "thisDevice": "This device",
@@ -172,7 +181,14 @@
     "connecting": "Connecting…",
     "saveAndConnect": "Save and connect",
     "s3Success": "Connected successfully.",
-    "s3Error": "Error: {{error}}"
+    "s3Error": "Error: {{error}}",
+    "e2eTitle": "End-to-end encryption",
+    "e2eSubtitle": "Encrypt the contents of chosen folders before they reach the bucket. Nobody without your key can read them, not even Backblaze.",
+    "e2eActive": "key configured",
+    "e2eInactive": "no key",
+    "e2eKeyLabel": "Master key (stored in the system credential store)",
+    "e2eSuccess": "E2E key saved",
+    "e2eWarning": "⚠ If you lose this key, encrypted files cannot be recovered. Write it down somewhere safe and use the same one on all your devices."
   },
   "progress": {
     "uploading": "Uploading \"{{folder}}\"",
