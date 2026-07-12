@@ -2,9 +2,11 @@ import { useEffect, useState } from "react";
 import { useStore } from "./store";
 import { Sidebar, type View } from "./components/Sidebar";
 import { Header } from "./components/Header";
+import { SyncProgressBar } from "./components/SyncProgressBar";
 import { Dashboard } from "./views/Dashboard";
 import { Folders } from "./views/Folders";
 import { Devices } from "./views/Devices";
+import { Explorer } from "./views/Explorer";
 import { Conflicts } from "./views/Conflicts";
 import { Settings } from "./views/Settings";
 import { ToastContainer } from "./components/Toast";
@@ -37,6 +39,7 @@ function App() {
       <Sidebar view={view} onChange={setView} coreVersion={coreVersion} />
       <div className="flex min-w-0 flex-1 flex-col">
         <Header />
+        <SyncProgressBar />
         <main className="flex-1 overflow-y-auto px-6 py-6">
           {!ready ? (
             <div className="mx-auto max-w-4xl">
@@ -47,6 +50,7 @@ function App() {
               {view === "dashboard" && <Dashboard />}
               {view === "folders" && <Folders />}
               {view === "devices" && <Devices />}
+              {view === "explorer" && <Explorer />}
               {view === "conflicts" && <Conflicts />}
               {view === "settings" && <Settings />}
             </div>

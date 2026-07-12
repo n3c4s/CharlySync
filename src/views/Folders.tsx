@@ -15,7 +15,7 @@ import {
   SectionTitle,
   Toggle,
 } from "../components/ui";
-import { formatBytes } from "../lib/format";
+import { formatBytes, relativeTime } from "../lib/format";
 import { toast } from "../lib/toast";
 import { confirmAction } from "../lib/confirm";
 
@@ -247,6 +247,12 @@ export function Folders() {
                     <span>{t("folders.files", { count: f.stats.file_count })}</span>
                     <span>·</span>
                     <span>{formatBytes(f.stats.total_bytes)}</span>
+                    <span>·</span>
+                    <span>
+                      {f.last_synced_ms
+                        ? t("folders.lastSync", { time: relativeTime(f.last_synced_ms) })
+                        : t("folders.neverSynced")}
+                    </span>
                     <span>·</span>
                     <span className="flex items-center gap-1">
                       {t("common.id")}: <code className="text-slate-600 dark:text-slate-300">{f.id}</code>

@@ -1,4 +1,5 @@
 import {
+  Cloud,
   FolderSync,
   LayoutDashboard,
   Folder,
@@ -21,6 +22,7 @@ export type View =
   | "dashboard"
   | "folders"
   | "devices"
+  | "explorer"
   | "conflicts"
   | "settings";
 
@@ -41,6 +43,7 @@ export function Sidebar({
     { id: "dashboard", label: t("sidebar.nav.dashboard"), icon: <LayoutDashboard size={18} /> },
     { id: "folders", label: t("sidebar.nav.folders"), icon: <Folder size={18} /> },
     { id: "devices", label: t("sidebar.nav.devices"), icon: <MonitorSmartphone size={18} /> },
+    { id: "explorer", label: t("sidebar.nav.explorer"), icon: <Cloud size={18} /> },
     { id: "conflicts", label: t("sidebar.nav.conflicts"), icon: <GitMerge size={18} /> },
     { id: "settings", label: t("sidebar.nav.settings"), icon: <Settings size={18} /> },
   ];

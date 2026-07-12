@@ -22,6 +22,7 @@ export interface FolderConfig {
 // FolderStatus flattens FolderConfig and adds stats.
 export interface FolderStatus extends FolderConfig {
   stats: FolderStats;
+  last_synced_ms: number | null;
 }
 
 export interface PeerConfig {
@@ -36,6 +37,19 @@ export interface S3Config {
   prefix: string;
   access_key_id: string;
   enabled: boolean;
+}
+
+export interface S3File {
+  name: string;
+  key: string;
+  size: number;
+  modified_ms: number;
+}
+
+export interface S3Listing {
+  path: string;
+  dirs: string[];
+  files: S3File[];
 }
 
 export interface SyncStats {
@@ -57,9 +71,21 @@ export interface ConflictEntry {
   original_rel: string;
 }
 
+export interface SyncProgress {
+  transport: string;
+  folder_id: string;
+  phase: "upload" | "download";
+  current_file: string;
+  done_files: number;
+  total_files: number;
+  done_bytes: number;
+  total_bytes: number;
+}
+
 // Tagged union emitted on the "engine-event" channel.
 export type EngineEvent =
   | { type: "folderScanned"; folder_id: string; summary: ReconcileSummary }
   | { type: "folderStats"; folder_id: string; stats: FolderStats }
   | { type: "peerSynced"; peer: string; folder_id: string; stats: SyncStats }
-  | { type: "log"; level: string; message: string };
+  | { type: "log"; level: string; message: string }
+  | ({ type: "syncProgress" } & SyncProgress);

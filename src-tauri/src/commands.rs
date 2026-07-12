@@ -6,7 +6,7 @@
 use crate::{tray_labels, TrayHandles};
 use charly_core::{
     ConflictEntry, DeviceInfo, Engine, FolderConfig, FolderStatus, PeerConfig, ReconcileSummary,
-    S3Config,
+    S3Config, S3Listing,
 };
 use tauri::State;
 
@@ -145,26 +145,136 @@ pub fn s3_status(engine: State<'_, Engine>) -> bool {
 
 /// Store the S3 configuration plus secret (secret goes to the OS credential
 /// store, never to the config file), then bring the S3 relay online.
+///
+/// An empty secret field means "keep the one already stored for this key" —
+/// it must never overwrite a saved secret with an empty string.
 #[tauri::command]
 pub async fn set_s3_config(
     engine: State<'_, Engine>,
-    config: S3Config,
+    mut config: S3Config,
     secret_access_key: String,
 ) -> Result<(), String> {
     let engine = engine.inner().clone();
+
+    // Credentials are routinely copy-pasted; stray whitespace breaks signing.
+    config.bucket = config.bucket.trim().to_string();
+    config.region = config.region.trim().to_string();
+    config.prefix = config.prefix.trim().to_string();
+    config.access_key_id = config.access_key_id.trim().to_string();
+    config.endpoint = config
+        .endpoint
+        .map(|e| e.trim().to_string())
+        .filter(|e| !e.is_empty());
+    let secret_access_key = secret_access_key.trim().to_string();
+
     let entry = s3_secret_entry(&config.access_key_id).map_err(err_string)?;
-    entry.set_password(&secret_access_key).map_err(err_string)?;
+    let secret = if secret_access_key.is_empty() {
+        entry.get_password().map_err(|_| {
+            "No hay un Secret Access Key guardado para este Access Key ID; introdúcelo. / \
+             No stored Secret Access Key for this Access Key ID; please enter it."
+                .to_string()
+        })?
+    } else {
+        entry.set_password(&secret_access_key).map_err(err_string)?;
+        secret_access_key
+    };
+
     engine.set_s3_config(Some(config)).map_err(err_string)?;
-    engine
-        .configure_s3(&secret_access_key)
-        .await
-        .map_err(err_string)
+    engine.configure_s3(&secret).await.map_err(err_string)
 }
 
 /// Deactivate the S3 relay (keeps the saved configuration).
 #[tauri::command]
 pub fn disable_s3(engine: State<'_, Engine>) {
     engine.disable_s3();
+}
+
+/// Browse one directory level of the bucket's synced contents.
+/// `path` is relative to the content root; empty string = top level.
+#[tauri::command]
+pub async fn s3_browse(engine: State<'_, Engine>, path: String) -> Result<S3Listing, String> {
+    let engine = engine.inner().clone();
+    engine.s3_browse(&path).await.map_err(err_string)
+}
+
+/// Download a single bucket object (by full key) to a local file path.
+#[tauri::command]
+pub async fn s3_download(
+    engine: State<'_, Engine>,
+    key: String,
+    dest: String,
+) -> Result<(), String> {
+    let engine = engine.inner().clone();
+    engine.s3_download(&key, dest.into()).await.map_err(err_string)
+}
+
+/// Upload local files into an explorer directory.
+#[tauri::command]
+pub async fn s3_upload(
+    engine: State<'_, Engine>,
+    dest: String,
+    sources: Vec<String>,
+) -> Result<(), String> {
+    let engine = engine.inner().clone();
+    let sources = sources.into_iter().map(Into::into).collect();
+    engine.s3_upload_files(&dest, sources).await.map_err(err_string)
+}
+
+/// Delete a file or directory shown in the explorer.
+#[tauri::command]
+pub async fn s3_delete(
+    engine: State<'_, Engine>,
+    path: String,
+    is_dir: bool,
+) -> Result<(), String> {
+    let engine = engine.inner().clone();
+    engine.s3_delete_entry(&path, is_dir).await.map_err(err_string)
+}
+
+/// Stored versions of a file (newest first).
+#[tauri::command]
+pub async fn s3_list_versions(
+    engine: State<'_, Engine>,
+    path: String,
+) -> Result<Vec<charly_core::S3File>, String> {
+    let engine = engine.inner().clone();
+    engine.s3_list_versions(&path).await.map_err(err_string)
+}
+
+/// Deleted files (restorable from history) in an explorer directory.
+#[tauri::command]
+pub async fn s3_list_trash(
+    engine: State<'_, Engine>,
+    dir: String,
+) -> Result<Vec<charly_core::S3File>, String> {
+    let engine = engine.inner().clone();
+    engine.s3_list_trash(&dir).await.map_err(err_string)
+}
+
+/// Restore a stored version over the live object.
+#[tauri::command]
+pub async fn s3_restore(
+    engine: State<'_, Engine>,
+    path: String,
+    version_key: String,
+) -> Result<(), String> {
+    let engine = engine.inner().clone();
+    engine.s3_restore(&path, &version_key).await.map_err(err_string)
+}
+
+/// Rename a file or directory shown in the explorer.
+#[tauri::command]
+pub async fn s3_rename(
+    engine: State<'_, Engine>,
+    path: String,
+    new_name: String,
+    is_dir: bool,
+) -> Result<(), String> {
+    let engine = engine.inner().clone();
+    engine
+        .s3_rename_entry(&path, &new_name, is_dir)
+        .await
+        .map_err(err_string)
 }
 
 #[tauri::command]

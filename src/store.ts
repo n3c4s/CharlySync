@@ -12,6 +12,7 @@ import type {
   FolderStatus,
   PeerConfig,
   S3Config,
+  SyncProgress,
 } from "./lib/types";
 
 export interface LogLine {
@@ -38,6 +39,9 @@ interface AppState {
   s3Online: boolean;
   syncing: boolean;
   lastSyncAt: number | null;
+  /// Live transfer progress (null when idle). speed is bytes/second.
+  progress: SyncProgress | null;
+  progressSpeed: number;
   logs: LogLine[];
   syncHistory: SyncHistoryEntry[];
   notificationsEnabled: boolean;
@@ -54,6 +58,7 @@ interface AppState {
 
 let unlisten: (() => void) | null = null;
 let pollTimer: ReturnType<typeof setInterval> | null = null;
+let speedSamples: { ts: number; bytes: number }[] = [];
 
 const MAX_SYNC_HISTORY = 20;
 
@@ -68,6 +73,8 @@ export const useStore = create<AppState>((set, get) => ({
   s3Online: false,
   syncing: false,
   lastSyncAt: null,
+  progress: null,
+  progressSpeed: 0,
   logs: [],
   syncHistory: [],
   notificationsEnabled: false,
@@ -102,7 +109,16 @@ export const useStore = create<AppState>((set, get) => ({
       api.s3Status().catch(() => false),
       api.getS3Config().catch(() => null),
     ]);
-    set({ p2pOnline, s3Online, s3Config });
+    set((s) => ({
+      p2pOnline,
+      s3Online,
+      // Keep the previous object when nothing changed so views bound to
+      // s3Config (the Settings form) don't reset while the user is typing.
+      s3Config:
+        JSON.stringify(s.s3Config) === JSON.stringify(s3Config)
+          ? s.s3Config
+          : s3Config,
+    }));
   },
   refreshAll: async () => {
     await Promise.all([
@@ -180,7 +196,44 @@ function handleEvent(
       }
       break;
     }
+    case "syncProgress": {
+      const { type: _type, ...progress } = event;
+      const done =
+        progress.done_files >= progress.total_files &&
+        progress.done_bytes >= progress.total_bytes;
+      if (done) {
+        speedSamples = [];
+        set({ progress: null, progressSpeed: 0 });
+        break;
+      }
+      // New transfer batch (folder/phase changed or counters restarted):
+      // drop stale speed samples.
+      const prev = get().progress;
+      if (
+        !prev ||
+        prev.folder_id !== progress.folder_id ||
+        prev.phase !== progress.phase ||
+        progress.done_bytes < prev.done_bytes
+      ) {
+        speedSamples = [];
+      }
+      const now = Date.now();
+      speedSamples.push({ ts: now, bytes: progress.done_bytes });
+      // Speed over a sliding 10s window.
+      speedSamples = speedSamples.filter((s) => now - s.ts <= 10_000);
+      let speed = 0;
+      if (speedSamples.length >= 2) {
+        const first = speedSamples[0];
+        const dt = (now - first.ts) / 1000;
+        if (dt > 0.3) speed = (progress.done_bytes - first.bytes) / dt;
+      }
+      set({ progress, progressSpeed: speed });
+      break;
+    }
     case "peerSynced": {
+      // The batch is over; clear any lingering progress bar.
+      speedSamples = [];
+      set({ progress: null, progressSpeed: 0 });
       const s = event.stats;
       get().pushLog(
         "info",

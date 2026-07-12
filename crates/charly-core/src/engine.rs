@@ -16,7 +16,7 @@ use crate::identity::DeviceIdentity;
 use crate::index::{resolve_path, FolderStats, IndexDb, IndexedFile, ReconcileSummary};
 use crate::sync_engine::{decide, SyncDecision};
 use crate::transport_p2p::{P2pHandler, P2pNode, PeerConnection};
-use crate::transport_s3::S3Backend;
+use crate::transport_s3::{S3Backend, S3File, S3Listing};
 use crate::versioning::VersionVector;
 use crate::watcher::{watch_folders, WatchHandle, WatchTarget};
 
@@ -39,6 +39,11 @@ struct EngineInner {
     p2p: Mutex<Option<P2pNode>>,
     s3: Mutex<Option<Arc<S3Backend>>>,
     sync_task: Mutex<Option<tokio::task::JoinHandle<()>>>,
+    /// Set when local changes are detected; the sync loop reacts within
+    /// seconds instead of waiting for the next full interval.
+    dirty: std::sync::atomic::AtomicBool,
+    /// Per-folder timestamp (ms) of the last completed sync pass.
+    last_synced: Mutex<std::collections::HashMap<String, i64>>,
 }
 
 struct EngineState {
@@ -63,6 +68,8 @@ pub struct FolderStatus {
     #[serde(flatten)]
     pub config: FolderConfig,
     pub stats: FolderStats,
+    /// When this folder last completed a sync pass (ms), if it has this run.
+    pub last_synced_ms: Option<i64>,
 }
 
 /// A conflict copy and the original file it relates to.
@@ -110,6 +117,104 @@ pub enum EngineEvent {
     },
     /// A human-readable log line.
     Log { level: String, message: String },
+    /// Progress of an ongoing transfer batch (per file, and per chunk for
+    /// large multipart uploads), so the UI can show a bar/speed/ETA.
+    SyncProgress {
+        transport: String,
+        folder_id: String,
+        /// "upload" or "download".
+        phase: String,
+        current_file: String,
+        done_files: u64,
+        total_files: u64,
+        done_bytes: u64,
+        total_bytes: u64,
+    },
+}
+
+/// Emits throttled [`EngineEvent::SyncProgress`] events for one transfer
+/// batch (one folder + phase). Byte updates stream in from the transport via
+/// [`SyncProgressEmitter::byte_fn`].
+#[derive(Clone)]
+struct SyncProgressEmitter {
+    engine: Engine,
+    folder_id: String,
+    phase: &'static str,
+    total_files: u64,
+    total_bytes: u64,
+    state: Arc<Mutex<ProgressState>>,
+}
+
+struct ProgressState {
+    current_file: String,
+    done_files: u64,
+    done_bytes: u64,
+    last_emit: Option<std::time::Instant>,
+}
+
+impl SyncProgressEmitter {
+    fn new(engine: &Engine, folder_id: &str, phase: &'static str, total_files: u64, total_bytes: u64) -> Self {
+        Self {
+            engine: engine.clone(),
+            folder_id: folder_id.to_string(),
+            phase,
+            total_files,
+            total_bytes,
+            state: Arc::new(Mutex::new(ProgressState {
+                current_file: String::new(),
+                done_files: 0,
+                done_bytes: 0,
+                last_emit: None,
+            })),
+        }
+    }
+
+    fn emit_locked(&self, state: &mut ProgressState, force: bool) {
+        let throttled = matches!(state.last_emit, Some(t) if t.elapsed().as_millis() < 150);
+        if throttled && !force {
+            return;
+        }
+        state.last_emit = Some(std::time::Instant::now());
+        self.engine.emit(EngineEvent::SyncProgress {
+            transport: "s3".into(),
+            folder_id: self.folder_id.clone(),
+            phase: self.phase.into(),
+            current_file: state.current_file.clone(),
+            done_files: state.done_files,
+            total_files: self.total_files,
+            done_bytes: state.done_bytes,
+            total_bytes: self.total_bytes,
+        });
+    }
+
+    /// Announce the file about to be transferred.
+    fn start_file(&self, rel_path: &str) {
+        let mut state = self.state.lock().unwrap();
+        state.current_file = rel_path.to_string();
+        self.emit_locked(&mut state, true);
+    }
+
+    /// Record transferred bytes (called per file or per multipart chunk).
+    fn add_bytes(&self, n: u64) {
+        let mut state = self.state.lock().unwrap();
+        state.done_bytes += n;
+        self.emit_locked(&mut state, false);
+    }
+
+    /// Mark the current file as finished; the final file forces an emit so
+    /// the bar always reaches 100%.
+    fn file_done(&self) {
+        let mut state = self.state.lock().unwrap();
+        state.done_files += 1;
+        let force = state.done_files >= self.total_files;
+        self.emit_locked(&mut state, force);
+    }
+
+    /// Adapter handed to the transport for per-chunk byte updates.
+    fn byte_fn(&self) -> crate::transport_s3::ByteProgress {
+        let emitter = self.clone();
+        Arc::new(move |n| emitter.add_bytes(n))
+    }
 }
 
 impl Engine {
@@ -134,6 +239,8 @@ impl Engine {
                 p2p: Mutex::new(None),
                 s3: Mutex::new(None),
                 sync_task: Mutex::new(None),
+                dirty: std::sync::atomic::AtomicBool::new(false),
+                last_synced: Mutex::new(std::collections::HashMap::new()),
             }),
         })
     }
@@ -224,10 +331,16 @@ impl Engine {
     /// Folders paired with their current index statistics.
     pub fn folder_statuses(&self) -> Result<Vec<FolderStatus>> {
         let folders = self.folders();
+        let last_synced = self.inner.last_synced.lock().unwrap();
         let mut out = Vec::with_capacity(folders.len());
         for config in folders {
             let stats = self.inner.index.stats(&config.id)?;
-            out.push(FolderStatus { config, stats });
+            let last_synced_ms = last_synced.get(&config.id).copied();
+            out.push(FolderStatus {
+                config,
+                stats,
+                last_synced_ms,
+            });
         }
         Ok(out)
     }
@@ -390,6 +503,12 @@ impl Engine {
             .index
             .reconcile_folder(folder_id, &root, &device)?;
 
+        if summary.has_changes() {
+            // Nudge the sync loop so edits reach peers/bucket within seconds.
+            self.inner
+                .dirty
+                .store(true, std::sync::atomic::Ordering::Relaxed);
+        }
         self.emit(EngineEvent::FolderScanned {
             folder_id: folder_id.to_string(),
             summary: summary.clone(),
@@ -620,6 +739,15 @@ impl Engine {
         self.inner.index.upsert(folder_id, &entry)
     }
 
+    /// Record that a folder completed a sync pass just now.
+    fn mark_synced(&self, folder_id: &str) {
+        self.inner
+            .last_synced
+            .lock()
+            .unwrap()
+            .insert(folder_id.to_string(), now_ms());
+    }
+
     /// Emit folder stats + a peer-synced event when a pass changed something.
     fn emit_sync_result(&self, peer: &str, folder_id: &str, stats: SyncStats) {
         if !stats.changed() {
@@ -653,7 +781,10 @@ impl Engine {
             for peer in &peers {
                 for folder_id in &folders {
                     match self.pull_folder_from_peer(&peer.node_id, folder_id).await {
-                        Ok(stats) => self.emit_sync_result(&peer.node_id, folder_id, stats),
+                        Ok(stats) => {
+                            self.emit_sync_result(&peer.node_id, folder_id, stats);
+                            self.mark_synced(folder_id);
+                        }
                         Err(e) => tracing::warn!("sync from {} failed: {e}", peer.label),
                     }
                 }
@@ -662,8 +793,9 @@ impl Engine {
 
         if self.s3_running() {
             for folder_id in &folders {
-                if let Err(e) = self.s3_sync_folder(folder_id).await {
-                    tracing::warn!("s3 sync of {folder_id} failed: {e}");
+                match self.s3_sync_folder(folder_id).await {
+                    Ok(_) => self.mark_synced(folder_id),
+                    Err(e) => tracing::warn!("s3 sync of {folder_id} failed: {e}"),
                 }
             }
         }
@@ -696,9 +828,18 @@ impl Engine {
         let cfg = self
             .s3_config()
             .ok_or_else(|| CoreError::Config("no S3 configuration set".into()))?;
-        let backend = S3Backend::new(&cfg, secret_access_key)?;
-        backend.check().await?;
-        *self.inner.s3.lock().unwrap() = Some(Arc::new(backend));
+        let backend = Arc::new(S3Backend::new(&cfg, secret_access_key)?);
+        // Run the connectivity check in its own task: object_store can panic
+        // on malformed configuration, and a panic here would otherwise kill
+        // the Tauri command without a reply, leaving the UI stuck forever.
+        let check = {
+            let backend = backend.clone();
+            tokio::spawn(async move { backend.check().await })
+        };
+        check
+            .await
+            .map_err(|e| CoreError::Other(anyhow::anyhow!("s3 check failed: {e}")))??;
+        *self.inner.s3.lock().unwrap() = Some(backend);
         self.emit(EngineEvent::Log {
             level: "info".into(),
             message: format!("S3 relay online: bucket {}", cfg.bucket),
@@ -709,6 +850,216 @@ impl Engine {
     /// Deactivate the S3 backend.
     pub fn disable_s3(&self) {
         *self.inner.s3.lock().unwrap() = None;
+    }
+
+    /// Browse one directory level of the bucket's content tree (the in-app
+    /// S3 explorer). `path` is relative to `folders/`; empty = top level.
+    pub async fn s3_browse(&self, path: &str) -> Result<S3Listing> {
+        let backend = self
+            .s3_backend()
+            .ok_or_else(|| CoreError::Config("S3 relay is not connected".into()))?;
+        backend.list_dir(path).await
+    }
+
+    /// Download a single object from the bucket to a local path chosen by
+    /// the user (from the in-app S3 explorer).
+    pub async fn s3_download(&self, key: &str, dest: PathBuf) -> Result<()> {
+        let backend = self
+            .s3_backend()
+            .ok_or_else(|| CoreError::Config("S3 relay is not connected".into()))?;
+        if !backend.download_to(key, &dest).await? {
+            return Err(CoreError::Config(format!("object not found: {key}")));
+        }
+        Ok(())
+    }
+
+    /// Map an explorer path (`<content_root>/<rest…>`) onto the local
+    /// filesystem when the first segment matches a synced folder's label.
+    /// Explorer operations on such paths must run locally and let the sync
+    /// engine propagate them — editing the bucket directly would just be
+    /// undone by the next sync pass.
+    fn explorer_to_local(&self, path: &str) -> Option<(String, PathBuf)> {
+        let path = path.trim_matches('/');
+        let (label, rest) = match path.split_once('/') {
+            Some((l, r)) => (l, Some(r)),
+            None => (path, None),
+        };
+        let folder = self.folders().into_iter().find(|f| f.label == label)?;
+        let mut p = folder.path.clone();
+        if let Some(rest) = rest {
+            for seg in rest.split('/').filter(|s| !s.is_empty()) {
+                if seg == ".." {
+                    return None;
+                }
+                p.push(seg);
+            }
+        }
+        Some((folder.id, p))
+    }
+
+    /// After a local explorer operation: re-index the folder and push the
+    /// change to the bucket right away so the explorer reflects it.
+    async fn propagate_local_change(&self, folder_id: &str) -> Result<()> {
+        self.reconcile_folder(folder_id)?;
+        if let Err(e) = self.s3_sync_folder(folder_id).await {
+            tracing::warn!("s3 sync after explorer op failed: {e}");
+        }
+        Ok(())
+    }
+
+    /// Upload local files into an explorer directory.
+    pub async fn s3_upload_files(&self, dest_dir: &str, sources: Vec<PathBuf>) -> Result<()> {
+        if let Some((folder_id, local_dir)) = self.explorer_to_local(dest_dir) {
+            tokio::fs::create_dir_all(&local_dir).await?;
+            for src in &sources {
+                let name = src
+                    .file_name()
+                    .ok_or_else(|| CoreError::Config("invalid source file".into()))?;
+                tokio::fs::copy(src, local_dir.join(name)).await?;
+            }
+            return self.propagate_local_change(&folder_id).await;
+        }
+
+        let backend = self
+            .s3_backend()
+            .ok_or_else(|| CoreError::Config("S3 relay is not connected".into()))?;
+        for src in &sources {
+            let name = src
+                .file_name()
+                .and_then(|n| n.to_str())
+                .ok_or_else(|| CoreError::Config("invalid source file".into()))?;
+            let hash = crate::index::hash_file(src)?;
+            backend.put_file(dest_dir, name, &hash, src, None).await?;
+        }
+        Ok(())
+    }
+
+    /// Delete a file or directory shown in the explorer.
+    pub async fn s3_delete_entry(&self, path: &str, is_dir: bool) -> Result<()> {
+        let path = path.trim_matches('/');
+        if let Some((folder_id, local)) = self.explorer_to_local(path) {
+            if !path.contains('/') {
+                return Err(CoreError::Config(
+                    "this is a synced folder; remove it from the Folders view instead".into(),
+                ));
+            }
+            if local.exists() {
+                if is_dir {
+                    tokio::fs::remove_dir_all(&local).await?;
+                } else {
+                    tokio::fs::remove_file(&local).await?;
+                }
+            }
+            return self.propagate_local_change(&folder_id).await;
+        }
+
+        let backend = self
+            .s3_backend()
+            .ok_or_else(|| CoreError::Config("S3 relay is not connected".into()))?;
+        // Everything deleted from the explorer is parked in the version
+        // history first, so it can be restored from the trash view.
+        if is_dir {
+            let base = format!("{}/", backend.explorer_key(""));
+            for key in backend.list_keys_under(path).await? {
+                if let Some(epath) = key.strip_prefix(&base) {
+                    let _ = backend.snapshot_version(epath, now_ms()).await;
+                }
+                backend.delete_key(&key).await?;
+            }
+        } else {
+            backend.snapshot_version(path, now_ms()).await?;
+            backend.delete_key(&backend.explorer_key(path)).await?;
+        }
+        Ok(())
+    }
+
+    /// Stored versions of a file (newest first).
+    pub async fn s3_list_versions(&self, path: &str) -> Result<Vec<S3File>> {
+        let backend = self
+            .s3_backend()
+            .ok_or_else(|| CoreError::Config("S3 relay is not connected".into()))?;
+        backend.list_versions(path.trim_matches('/')).await
+    }
+
+    /// Deleted files (with history) in an explorer directory.
+    pub async fn s3_list_trash(&self, dir: &str) -> Result<Vec<S3File>> {
+        let backend = self
+            .s3_backend()
+            .ok_or_else(|| CoreError::Config("S3 relay is not connected".into()))?;
+        backend.list_deleted(dir.trim_matches('/')).await
+    }
+
+    /// Restore a stored version over the live object. The replaced live
+    /// content (if any) is snapshotted first, so a restore is itself
+    /// undoable. For paths inside synced folders the restored content is
+    /// also written to the local file so sync agrees with the bucket.
+    pub async fn s3_restore(&self, path: &str, version_key: &str) -> Result<()> {
+        let path = path.trim_matches('/');
+        let backend = self
+            .s3_backend()
+            .ok_or_else(|| CoreError::Config("S3 relay is not connected".into()))?;
+        backend.snapshot_version(path, now_ms()).await?;
+        backend.restore_version(path, version_key).await?;
+
+        if let Some((folder_id, local)) = self.explorer_to_local(path) {
+            // file_path("", path) resolves to the same live key.
+            if backend.get_file_to("", path, &local, None).await? {
+                self.propagate_local_change(&folder_id).await?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Rename a file or directory shown in the explorer (same directory).
+    pub async fn s3_rename_entry(&self, path: &str, new_name: &str, is_dir: bool) -> Result<()> {
+        let path = path.trim_matches('/');
+        let new_name = new_name.trim();
+        if new_name.is_empty() || new_name.contains('/') || new_name.contains('\\') {
+            return Err(CoreError::Config("invalid name".into()));
+        }
+
+        if let Some((folder_id, local)) = self.explorer_to_local(path) {
+            if !path.contains('/') {
+                return Err(CoreError::Config(
+                    "this is a synced folder; rename its label from the Folders view".into(),
+                ));
+            }
+            let target = local
+                .parent()
+                .ok_or_else(|| CoreError::Config("invalid path".into()))?
+                .join(new_name);
+            if target.exists() {
+                return Err(CoreError::Config("a file with that name already exists".into()));
+            }
+            tokio::fs::rename(&local, &target).await?;
+            return self.propagate_local_change(&folder_id).await;
+        }
+
+        let backend = self
+            .s3_backend()
+            .ok_or_else(|| CoreError::Config("S3 relay is not connected".into()))?;
+        let new_path = match path.rsplit_once('/') {
+            Some((parent, _)) => format!("{parent}/{new_name}"),
+            None => new_name.to_string(),
+        };
+        if is_dir {
+            let old_prefix = format!("{}/", backend.explorer_key(path));
+            let new_prefix = format!("{}/", backend.explorer_key(&new_path));
+            for key in backend.list_keys_under(path).await? {
+                if let Some(rest) = key.strip_prefix(&old_prefix) {
+                    backend.copy_key(&key, &format!("{new_prefix}{rest}")).await?;
+                    let _ = backend.snapshot_version(&format!("{path}/{rest}"), now_ms()).await;
+                    backend.delete_key(&key).await?;
+                }
+            }
+        } else {
+            let from = backend.explorer_key(path);
+            let to = backend.explorer_key(&new_path);
+            backend.copy_key(&from, &to).await?;
+            backend.snapshot_version(path, now_ms()).await?;
+            backend.delete_key(&from).await?;
+        }
+        Ok(())
     }
 
     fn s3_backend(&self) -> Option<Arc<S3Backend>> {
@@ -724,35 +1075,126 @@ impl Engine {
         };
         let root = self.folder_path(folder_id)?;
         let device = self.local_device_id();
+        // The readable directory name this folder's contents live under in
+        // the bucket (folders/<content_root>/...).
+        let content_root = self
+            .folders()
+            .into_iter()
+            .find(|f| f.id == folder_id)
+            .map(|f| f.label)
+            .unwrap_or_else(|| folder_id.to_string());
 
-        // --- Push: upload our manifest and any missing blobs.
+        // --- Push: upload our manifest and any changed files, and drop
+        // deleted files from the bucket so it mirrors the folder.
         let local_index = self.inner.index.list_all(folder_id)?;
-        backend.put_index(&device, folder_id, &local_index).await?;
+        backend
+            .put_index(&device, folder_id, &content_root, &local_index)
+            .await?;
+        let remote_objects = backend.list_root(&content_root).await?;
+        let mut to_upload: Vec<(&IndexedFile, std::path::PathBuf)> = Vec::new();
         for f in &local_index {
             if f.deleted {
+                if remote_objects.contains_key(&f.rel_path) {
+                    // Deleted files go to the version history (the trash)
+                    // before leaving the live tree.
+                    let vpath = format!("{content_root}/{}", f.rel_path);
+                    if let Err(e) = backend.snapshot_version(&vpath, now_ms()).await {
+                        tracing::warn!("trash snapshot {} failed: {e}", f.rel_path);
+                    }
+                    if let Err(e) = backend.delete_file(&content_root, &f.rel_path).await {
+                        tracing::warn!("bucket delete {} failed: {e}", f.rel_path);
+                    }
+                }
                 continue;
             }
             let p = resolve_path(&root, &f.rel_path);
-            if p.is_file() {
-                if let Err(e) = backend.put_blob_from_file(&f.hash, &p).await {
-                    tracing::warn!("upload blob {} failed: {e}", f.hash);
+            if !p.is_file() {
+                continue;
+            }
+            let remote_size = remote_objects.get(&f.rel_path).copied();
+            if backend
+                .file_is_current(&content_root, &f.rel_path, &f.hash, remote_size)
+                .await
+            {
+                continue;
+            }
+            to_upload.push((f, p));
+        }
+
+        if !to_upload.is_empty() {
+            let total_bytes = to_upload.iter().map(|(f, _)| f.size).sum();
+            let progress = SyncProgressEmitter::new(
+                self,
+                folder_id,
+                "upload",
+                to_upload.len() as u64,
+                total_bytes,
+            );
+            for (f, p) in to_upload {
+                progress.start_file(&f.rel_path);
+                // Park the outgoing version in the history area before
+                // overwriting, so it can be restored from the app.
+                if remote_objects.contains_key(&f.rel_path) {
+                    let vpath = format!("{content_root}/{}", f.rel_path);
+                    if let Err(e) = backend.snapshot_version(&vpath, now_ms()).await {
+                        tracing::warn!("version snapshot {} failed: {e}", f.rel_path);
+                    }
                 }
+                if let Err(e) = backend
+                    .put_file(&content_root, &f.rel_path, &f.hash, &p, Some(progress.byte_fn()))
+                    .await
+                {
+                    tracing::warn!("upload {} failed: {e}", f.rel_path);
+                }
+                progress.file_done();
             }
         }
 
         // --- Pull: reconcile every other device's manifest.
         let mut stats = SyncStats::default();
         let remotes = backend.list_device_indexes(folder_id, &device).await?;
-        for (peer_device, files) in remotes {
-            for remote in files {
+        for (peer_device, manifest) in remotes {
+            let peer_root = manifest.root.clone();
+            // Decide everything first so download totals are known up front
+            // (rel_paths are unique within one manifest, so deciding before
+            // applying yields the same outcomes as interleaving).
+            let mut actions = Vec::new();
+            let mut dl_files = 0u64;
+            let mut dl_bytes = 0u64;
+            for remote in manifest.files {
                 let local = self.inner.index.get(folder_id, &remote.rel_path)?;
+                let decision = decide(local.as_ref(), &remote);
+                if matches!(
+                    decision,
+                    SyncDecision::Fetch { .. } | SyncDecision::ConflictFetch { .. }
+                ) {
+                    dl_files += 1;
+                    dl_bytes += remote.size;
+                }
+                actions.push((remote, local, decision));
+            }
+            let progress = (dl_files > 0).then(|| {
+                SyncProgressEmitter::new(self, folder_id, "download", dl_files, dl_bytes)
+            });
+            let byte_fn = progress.as_ref().map(|p| p.byte_fn());
+
+            for (remote, local, decision) in actions {
                 let dest = resolve_path(&root, &remote.rel_path);
-                match decide(local.as_ref(), &remote) {
+                match decision {
                     SyncDecision::Skip => {}
                     SyncDecision::Fetch { version } => {
-                        if backend.get_blob_to_file(&remote.hash, &dest).await? {
+                        if let Some(p) = &progress {
+                            p.start_file(&remote.rel_path);
+                        }
+                        if backend
+                            .get_file_to(&peer_root, &remote.rel_path, &dest, byte_fn.clone())
+                            .await?
+                        {
                             self.record_present(folder_id, &remote, version)?;
                             stats.downloaded += 1;
+                        }
+                        if let Some(p) = &progress {
+                            p.file_done();
                         }
                     }
                     SyncDecision::Delete { version } => {
@@ -762,10 +1204,19 @@ impl Engine {
                     }
                     SyncDecision::ConflictFetch { version } => {
                         make_conflict_copy(&root, &remote.rel_path, &peer_device)?;
-                        if backend.get_blob_to_file(&remote.hash, &dest).await? {
+                        if let Some(p) = &progress {
+                            p.start_file(&remote.rel_path);
+                        }
+                        if backend
+                            .get_file_to(&peer_root, &remote.rel_path, &dest, byte_fn.clone())
+                            .await?
+                        {
                             self.record_present(folder_id, &remote, version)?;
                             stats.downloaded += 1;
                             stats.conflicts += 1;
+                        }
+                        if let Some(p) = &progress {
+                            p.file_done();
                         }
                     }
                     SyncDecision::ConflictDelete { version } => {
@@ -791,17 +1242,27 @@ impl Engine {
         Ok(stats)
     }
 
-    /// Start a background loop that pulls from peers every `interval_secs`.
+    /// Start the background sync loop. A full pass runs every
+    /// `interval_secs`, but local changes (watcher, explorer operations) set
+    /// a dirty flag that triggers a pass within ~2 seconds.
     /// Idempotent: a second call replaces the previous loop.
     pub fn start_sync_loop(&self, interval_secs: u64) {
         let engine = self.clone();
         let handle = tokio::spawn(async move {
-            let mut ticker =
-                tokio::time::interval(std::time::Duration::from_secs(interval_secs.max(2)));
+            let mut ticker = tokio::time::interval(std::time::Duration::from_secs(2));
+            let mut since_full = 0u64;
             loop {
                 ticker.tick().await;
-                if let Err(e) = engine.sync_once().await {
-                    tracing::warn!("sync_once failed: {e}");
+                since_full += 2;
+                let dirty = engine
+                    .inner
+                    .dirty
+                    .swap(false, std::sync::atomic::Ordering::Relaxed);
+                if dirty || since_full >= interval_secs.max(2) {
+                    since_full = 0;
+                    if let Err(e) = engine.sync_once().await {
+                        tracing::warn!("sync_once failed: {e}");
+                    }
                 }
             }
         });

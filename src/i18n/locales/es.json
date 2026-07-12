@@ -25,6 +25,7 @@
       "dashboard": "Panel",
       "folders": "Carpetas",
       "devices": "Dispositivos",
+      "explorer": "Explorador",
       "conflicts": "Conflictos",
       "settings": "Ajustes"
     },
@@ -81,7 +82,9 @@
     "addSuccess": "Carpeta \"{{label}}\" añadida",
     "removeSuccess": "Carpeta \"{{label}}\" eliminada",
     "dropHint": "Suelta aquí la carpeta para añadirla",
-    "scanTitle": "Escanear ahora"
+    "scanTitle": "Escanear ahora",
+    "lastSync": "sync {{time}}",
+    "neverSynced": "sin sincronizar aún"
   },
   "devices": {
     "thisDevice": "Este dispositivo",
@@ -104,6 +107,34 @@
     "deleteConfirmMessage": "\"{{label}}\" dejará de sincronizar contigo por P2P.",
     "pairSuccess": "Dispositivo \"{{label}}\" emparejado",
     "removeSuccess": "Dispositivo eliminado"
+  },
+  "explorer": {
+    "title": "Explorador del bucket",
+    "subtitle": "Navega y descarga los archivos sincronizados en tu bucket S3.",
+    "connected": "conectado",
+    "root": "Inicio",
+    "download": "Descargar",
+    "downloadSuccess": "\"{{name}}\" descargado",
+    "upload": "Subir archivos",
+    "uploadSuccess": "{{count}} archivo(s) subido(s)",
+    "rename": "Renombrar",
+    "renameSuccess": "Renombrado a \"{{name}}\"",
+    "deleteFileTitle": "¿Eliminar este archivo?",
+    "deleteDirTitle": "¿Eliminar esta carpeta y todo su contenido?",
+    "deleteMessage": "\"{{name}}\" se eliminará del bucket. Si pertenece a una carpeta sincronizada, también se eliminará del disco en todos tus equipos.",
+    "deleteSuccess": "\"{{name}}\" eliminado",
+    "history": "Historial de versiones",
+    "historyTitle": "Versiones de \"{{name}}\"",
+    "historyEmpty": "Este archivo aún no tiene versiones anteriores. Se crean automáticamente al modificarlo o borrarlo.",
+    "restore": "Restaurar",
+    "restoreSuccess": "Versión restaurada",
+    "trash": "Papelera",
+    "trashSection": "Eliminados en esta carpeta",
+    "trashEmpty": "No hay archivos eliminados con historial en esta carpeta.",
+    "emptyTitle": "Carpeta vacía",
+    "emptyHint": "Aún no hay archivos sincronizados en esta ruta del bucket. Sincroniza una carpeta y aparecerá aquí.",
+    "offlineTitle": "S3 no conectado",
+    "offlineHint": "Configura y conecta tu bucket S3 en Ajustes para explorar su contenido."
   },
   "conflicts": {
     "title": "Resolución de conflictos",
@@ -142,6 +173,12 @@
     "saveAndConnect": "Guardar y conectar",
     "s3Success": "Conectado correctamente.",
     "s3Error": "Error: {{error}}"
+  },
+  "progress": {
+    "uploading": "Subiendo \"{{folder}}\"",
+    "downloading": "Descargando \"{{folder}}\"",
+    "files": "{{done}}/{{total}} archivos",
+    "eta": "quedan {{eta}}"
   },
   "toast": {
     "error": "Error",

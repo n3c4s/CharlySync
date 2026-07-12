@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import { open } from "@tauri-apps/plugin-dialog";
+import { open, save } from "@tauri-apps/plugin-dialog";
 import type {
   ConflictEntry,
   DeviceInfo,
@@ -9,6 +9,8 @@ import type {
   FolderStatus,
   PeerConfig,
   S3Config,
+  S3File,
+  S3Listing,
 } from "./types";
 
 export const api = {
@@ -47,6 +49,20 @@ export const api = {
   setS3Config: (config: S3Config, secretAccessKey: string) =>
     invoke<void>("set_s3_config", { config, secretAccessKey }),
   disableS3: () => invoke<void>("disable_s3"),
+  s3Browse: (path: string) => invoke<S3Listing>("s3_browse", { path }),
+  s3Download: (key: string, dest: string) =>
+    invoke<void>("s3_download", { key, dest }),
+  s3Upload: (dest: string, sources: string[]) =>
+    invoke<void>("s3_upload", { dest, sources }),
+  s3Delete: (path: string, isDir: boolean) =>
+    invoke<void>("s3_delete", { path, isDir }),
+  s3Rename: (path: string, newName: string, isDir: boolean) =>
+    invoke<void>("s3_rename", { path, newName, isDir }),
+  s3ListVersions: (path: string) =>
+    invoke<S3File[]>("s3_list_versions", { path }),
+  s3ListTrash: (dir: string) => invoke<S3File[]>("s3_list_trash", { dir }),
+  s3Restore: (path: string, versionKey: string) =>
+    invoke<void>("s3_restore", { path, versionKey }),
 
   // Conflicts
   listConflicts: (folderId: string) =>
@@ -64,6 +80,19 @@ export const api = {
   pickDirectory: async (): Promise<string | null> => {
     const result = await open({ directory: true, multiple: false });
     return typeof result === "string" ? result : null;
+  },
+
+  // Pick where to save a downloaded file with the native dialog.
+  pickSavePath: async (defaultName: string): Promise<string | null> => {
+    const result = await save({ defaultPath: defaultName });
+    return typeof result === "string" ? result : null;
+  },
+
+  // Pick one or more files to upload with the native dialog.
+  pickFiles: async (): Promise<string[]> => {
+    const result = await open({ multiple: true });
+    if (Array.isArray(result)) return result;
+    return typeof result === "string" ? [result] : [];
   },
 
   // Subscribe to engine events.

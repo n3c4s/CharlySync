@@ -25,6 +25,7 @@
       "dashboard": "Dashboard",
       "folders": "Folders",
       "devices": "Devices",
+      "explorer": "Explorer",
       "conflicts": "Conflicts",
       "settings": "Settings"
     },
@@ -81,7 +82,9 @@
     "addSuccess": "Folder \"{{label}}\" added",
     "removeSuccess": "Folder \"{{label}}\" removed",
     "dropHint": "Drop the folder here to add it",
-    "scanTitle": "Scan now"
+    "scanTitle": "Scan now",
+    "lastSync": "synced {{time}}",
+    "neverSynced": "not synced yet"
   },
   "devices": {
     "thisDevice": "This device",
@@ -104,6 +107,34 @@
     "deleteConfirmMessage": "\"{{label}}\" will stop syncing with you over P2P.",
     "pairSuccess": "Device \"{{label}}\" paired",
     "removeSuccess": "Device removed"
+  },
+  "explorer": {
+    "title": "Bucket explorer",
+    "subtitle": "Browse and download the files synced to your S3 bucket.",
+    "connected": "connected",
+    "root": "Home",
+    "download": "Download",
+    "downloadSuccess": "\"{{name}}\" downloaded",
+    "upload": "Upload files",
+    "uploadSuccess": "{{count}} file(s) uploaded",
+    "rename": "Rename",
+    "renameSuccess": "Renamed to \"{{name}}\"",
+    "deleteFileTitle": "Delete this file?",
+    "deleteDirTitle": "Delete this folder and everything in it?",
+    "deleteMessage": "\"{{name}}\" will be removed from the bucket. If it belongs to a synced folder it will also be deleted from disk on all your devices.",
+    "deleteSuccess": "\"{{name}}\" deleted",
+    "history": "Version history",
+    "historyTitle": "Versions of \"{{name}}\"",
+    "historyEmpty": "This file has no previous versions yet. They are created automatically when it is modified or deleted.",
+    "restore": "Restore",
+    "restoreSuccess": "Version restored",
+    "trash": "Trash",
+    "trashSection": "Deleted in this folder",
+    "trashEmpty": "No deleted files with history in this folder.",
+    "emptyTitle": "Empty folder",
+    "emptyHint": "No files have been synced to this bucket path yet. Sync a folder and it will show up here.",
+    "offlineTitle": "S3 not connected",
+    "offlineHint": "Configure and connect your S3 bucket in Settings to browse its contents."
   },
   "conflicts": {
     "title": "Conflict resolution",
@@ -142,6 +173,12 @@
     "saveAndConnect": "Save and connect",
     "s3Success": "Connected successfully.",
     "s3Error": "Error: {{error}}"
+  },
+  "progress": {
+    "uploading": "Uploading \"{{folder}}\"",
+    "downloading": "Downloading \"{{folder}}\"",
+    "files": "{{done}}/{{total}} files",
+    "eta": "{{eta}} left"
   },
   "toast": {
     "error": "Error",
