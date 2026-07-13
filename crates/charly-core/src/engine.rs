@@ -972,33 +972,33 @@ impl Engine {
         self.inner.mounts.lock().unwrap().clear();
     }
 
-    /// Create a files-on-demand folder: a local mirror of `bucket_dir`
-    /// (a top-level directory under `folders/` in the bucket) whose files
-    /// appear as Windows Explorer placeholders and download when opened.
+    /// Create the "Blackpixel Cloud" folder: a files-on-demand mirror of the
+    /// entire bucket whose files appear as Windows Explorer placeholders and
+    /// download when opened.
     #[cfg(windows)]
-    pub async fn add_on_demand_folder(
+    pub async fn create_cloud_folder(
         &self,
-        bucket_dir: String,
         local_path: std::path::PathBuf,
     ) -> Result<FolderConfig> {
         if self.s3_backend().is_none() {
             return Err(CoreError::Config("S3 relay is not connected".into()));
         }
-        let bucket_dir = bucket_dir.trim_matches('/').to_string();
-        if bucket_dir.is_empty() || bucket_dir.contains('/') {
-            return Err(CoreError::Config("invalid bucket directory".into()));
+        if self.folders().iter().any(|f| f.on_demand) {
+            return Err(CoreError::Config("the cloud folder already exists".into()));
         }
-        // An on-demand mirror of a folder this device also syncs would fight
-        // the sync engine over the same tree.
-        if self.folders().iter().any(|f| f.label == bucket_dir && !f.on_demand) {
-            return Err(CoreError::Config(
-                "this bucket directory belongs to a synced folder on this device".into(),
-            ));
+        // The mirror must not overlap a synced folder's tree.
+        for f in self.folders() {
+            if local_path.starts_with(&f.path) || f.path.starts_with(&local_path) {
+                return Err(CoreError::Config(format!(
+                    "the chosen path overlaps the synced folder '{}'",
+                    f.label
+                )));
+            }
         }
 
         let folder = FolderConfig {
             id: random_id(),
-            label: bucket_dir,
+            label: "Blackpixel Cloud".to_string(),
             path: local_path,
             enabled: true,
             encrypted: false,
@@ -1015,6 +1015,7 @@ impl Engine {
     }
 
     /// Register + connect the Cloud Files sync root for one folder.
+    /// On-demand folders mirror the whole bucket (content root "").
     #[cfg(windows)]
     fn mount_on_demand(&self, folder: &FolderConfig) -> Result<()> {
         let backend = self
@@ -1022,7 +1023,7 @@ impl Engine {
             .ok_or_else(|| CoreError::Config("S3 relay is not connected".into()))?;
         let mount = crate::cloud_files::mount(
             backend,
-            &folder.label,
+            "",
             &folder.path,
             tokio::runtime::Handle::current(),
         )?;
@@ -1063,7 +1064,7 @@ impl Engine {
             .map(|f| (f.label, f.path))
             .collect();
         for (label, path) in targets {
-            match crate::cloud_files::refresh_placeholders(&backend, &label, &path).await {
+            match crate::cloud_files::refresh_placeholders(&backend, "", &path).await {
                 Ok((created, removed)) if created + removed > 0 => {
                     tracing::info!("on-demand '{label}': +{created} placeholders, -{removed}");
                 }

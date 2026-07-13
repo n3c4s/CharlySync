@@ -72,8 +72,8 @@ export const api = {
     invoke<void>("set_folder_encrypted", { id, encrypted }),
 
   // Files on demand (Windows)
-  addOnDemandFolder: (bucketDir: string, localPath: string) =>
-    invoke<FolderConfig>("add_on_demand_folder", { bucketDir, localPath }),
+  createCloudFolder: (localPath: string) =>
+    invoke<FolderConfig>("create_cloud_folder", { localPath }),
   freeSpace: (id: string) => invoke<number>("free_space", { id }),
 
   // Conflicts

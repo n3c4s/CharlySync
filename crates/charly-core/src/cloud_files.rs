@@ -153,11 +153,17 @@ pub fn mount(
 
     std::fs::create_dir_all(local_root)?;
 
+    let account = if content_root.is_empty() { "cloud" } else { content_root };
+    let display = if content_root.is_empty() {
+        "Blackpixel Cloud".to_string()
+    } else {
+        format!("Blackpixel — {content_root}")
+    };
     let sync_root_id = SyncRootIdBuilder::new("BlackPixelSync")
         .user_security_id(
             SecurityId::current_user().map_err(|e| map_err("security id", e))?,
         )
-        .account_name(content_root)
+        .account_name(account)
         .build();
 
     if !sync_root_id
@@ -165,7 +171,7 @@ pub fn mount(
         .map_err(|e| map_err("is_registered", e))?
     {
         let info = SyncRootInfo::default()
-            .with_display_name(format!("Blackpixel — {content_root}"))
+            .with_display_name(display)
             .with_hydration_type(HydrationType::Full)
             .with_population_type(PopulationType::AlwaysFull)
             .with_version("1")

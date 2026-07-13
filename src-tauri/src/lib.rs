@@ -214,7 +214,7 @@ pub fn run() {
             commands::s3_list_versions,
             commands::s3_list_trash,
             commands::s3_restore,
-            commands::add_on_demand_folder,
+            commands::create_cloud_folder,
             commands::free_space,
             commands::e2e_status,
             commands::set_e2e_key,

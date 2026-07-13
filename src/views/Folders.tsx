@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { homeDir } from "@tauri-apps/api/path";
 import { useStore } from "../store";
 import { api } from "../lib/api";
 import {
@@ -33,8 +34,6 @@ export function Folders() {
   const { t } = useTranslation();
   const { folders, refreshFolders, s3Online } = useStore();
   const [mode, setMode] = useState<null | "new" | "link" | "cloud">(null);
-  const [cloudDirs, setCloudDirs] = useState<string[]>([]);
-  const [bucketDir, setBucketDir] = useState("");
   const [path, setPath] = useState("");
   const [label, setLabel] = useState("");
   const [linkId, setLinkId] = useState("");
@@ -101,17 +100,16 @@ export function Folders() {
     setPath("");
     setLabel("");
     setLinkId("");
-    setBucketDir("");
     setError(null);
   };
 
   const openCloudMode = async () => {
     setMode("cloud");
     try {
-      const listing = await api.s3Browse("");
-      setCloudDirs(listing.dirs);
-    } catch (e) {
-      setError(String(e));
+      const home = await homeDir();
+      setPath(`${home}\\Blackpixel Cloud`);
+    } catch {
+      // The user can still type/choose a path.
     }
   };
 
@@ -126,13 +124,13 @@ export function Folders() {
 
   const submit = async () => {
     if (mode === "cloud") {
-      if (!path || !bucketDir) return;
+      if (!path) return;
       setBusy(true);
       setError(null);
       try {
-        await api.addOnDemandFolder(bucketDir, path);
+        await api.createCloudFolder(path);
         await refreshFolders();
-        toast.success(t("folders.addSuccess", { label: bucketDir }));
+        toast.success(t("folders.cloudCreated"));
         reset();
       } catch (e) {
         setError(String(e));
@@ -211,11 +209,6 @@ export function Folders() {
         subtitle={t("folders.subtitle")}
         action={
           <div className="flex gap-2">
-            {s3Online && (
-              <Button variant="ghost" onClick={openCloudMode}>
-                <Cloud size={15} /> {t("folders.addOnDemand")}
-              </Button>
-            )}
             <Button variant="ghost" onClick={() => setMode("link")}>
               <Link2 size={15} /> {t("folders.link")}
             </Button>
@@ -225,6 +218,27 @@ export function Folders() {
           </div>
         }
       />
+
+      {s3Online && !folders.some((f) => f.on_demand) && mode !== "cloud" && (
+        <Card className="flex items-center justify-between gap-4 border-indigo-200 bg-indigo-50/50 p-4 dark:border-indigo-500/30 dark:bg-indigo-500/10">
+          <div className="flex items-center gap-3">
+            <div className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-indigo-500 text-white">
+              <Cloud size={22} />
+            </div>
+            <div>
+              <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                Blackpixel Cloud
+              </p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                {t("folders.cloudBannerHint")}
+              </p>
+            </div>
+          </div>
+          <Button onClick={openCloudMode}>
+            <Cloud size={15} /> {t("folders.cloudCreate")}
+          </Button>
+        </Card>
+      )}
 
       {mode && (
         <Card className="space-y-3 p-4">
@@ -236,30 +250,9 @@ export function Folders() {
                 : t("folders.formTitleNew")}
           </p>
           {mode === "cloud" && (
-            <>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                {t("folders.cloudHint")}
-              </p>
-              <div>
-                <label className="mb-1 block text-xs text-slate-500 dark:text-slate-400">
-                  {t("folders.bucketDirLabel")}
-                </label>
-                <select
-                  value={bucketDir}
-                  onChange={(e) => setBucketDir(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
-                >
-                  <option value="">{t("folders.bucketDirPlaceholder")}</option>
-                  {cloudDirs
-                    .filter((d) => !folders.some((f) => f.label === d && !f.on_demand))
-                    .map((d) => (
-                      <option key={d} value={d}>
-                        {d}
-                      </option>
-                    ))}
-                </select>
-              </div>
-            </>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              {t("folders.cloudHint")}
+            </p>
           )}
           {mode === "link" && (
             <div>
@@ -310,9 +303,7 @@ export function Folders() {
               disabled={
                 busy ||
                 !path ||
-                (mode === "cloud"
-                  ? !bucketDir
-                  : !label || (mode === "link" && !linkId.trim()))
+                (mode !== "cloud" && (!label || (mode === "link" && !linkId.trim())))
               }
             >
               {busy ? t("common.saving") : t("common.save")}

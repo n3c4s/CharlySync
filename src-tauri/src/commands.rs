@@ -236,25 +236,24 @@ pub async fn s3_delete(
     engine.s3_delete_entry(&path, is_dir).await.map_err(err_string)
 }
 
-/// Create a files-on-demand folder: Windows Explorer placeholders that
-/// mirror a bucket directory and download when opened.
+/// Create the "Blackpixel Cloud" folder: Windows Explorer placeholders that
+/// mirror the whole bucket and download when opened.
 #[tauri::command]
-pub async fn add_on_demand_folder(
+pub async fn create_cloud_folder(
     engine: State<'_, Engine>,
-    bucket_dir: String,
     local_path: String,
 ) -> Result<FolderConfig, String> {
     #[cfg(windows)]
     {
         let engine = engine.inner().clone();
         engine
-            .add_on_demand_folder(bucket_dir, local_path.into())
+            .create_cloud_folder(local_path.into())
             .await
             .map_err(err_string)
     }
     #[cfg(not(windows))]
     {
-        let _ = (engine, bucket_dir, local_path);
+        let _ = (engine, local_path);
         Err("files on demand are only available on Windows".into())
     }
 }
