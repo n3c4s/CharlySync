@@ -164,6 +164,15 @@ pub struct AppConfig {
     /// Applications declared in the workspace (installed via winget/brew).
     #[serde(default)]
     pub apps: Vec<WorkspaceApp>,
+    /// What kind of machine this is: "permanent" (default), "temporary"
+    /// (borrowed/shared computer, meant to be abandoned) or "show" (a
+    /// production server). Device-local, never part of the workspace.
+    #[serde(default = "default_machine_profile")]
+    pub machine_profile: String,
+}
+
+fn default_machine_profile() -> String {
+    "permanent".to_string()
 }
 
 impl AppConfig {

@@ -409,6 +409,48 @@ pub async fn adopt_workspace(
         .map_err(err_string)
 }
 
+/// This machine's profile (permanent / temporary / show).
+#[tauri::command]
+pub fn get_machine_profile(engine: State<'_, Engine>) -> String {
+    engine.machine_profile()
+}
+
+#[tauri::command]
+pub fn set_machine_profile(engine: State<'_, Engine>, profile: String) -> Result<(), String> {
+    engine.set_machine_profile(profile).map_err(err_string)
+}
+
+/// Leave this computer: final push, wipe local workspace copies (optional),
+/// forget identity/config/caches, delete stored credentials, exit the app.
+#[tauri::command]
+pub async fn leave_computer(
+    app: tauri::AppHandle,
+    engine: State<'_, Engine>,
+    delete_files: bool,
+) -> Result<(), String> {
+    let engine = engine.inner().clone();
+
+    // Delete every stored secret for this machine.
+    for remote in engine.remotes() {
+        if let Ok(entry) = remote_secret_entry(&remote.id) {
+            let _ = entry.delete_credential();
+        }
+        if let Ok(entry) = s3_secret_entry(&remote.storage.access_key_id) {
+            let _ = entry.delete_credential();
+        }
+    }
+    if let Ok(entry) = e2e_entry() {
+        let _ = entry.delete_credential();
+    }
+    engine.set_e2e_master(None);
+
+    engine.leave_computer(delete_files).await.map_err(err_string)?;
+
+    // A clean exit: relaunching starts from a blank state.
+    app.exit(0);
+    Ok(())
+}
+
 /// A workspace app plus whether it's installed on this machine
 /// (None = can't tell, e.g. no package id for this OS).
 #[derive(serde::Serialize)]

@@ -1,6 +1,6 @@
 [package]
 name = "charly-core"
-version = "0.12.0"
+version = "0.13.0"
 edition = "2021"
 description = "Core synchronization engine for CharlySync (P2P + S3)"
 

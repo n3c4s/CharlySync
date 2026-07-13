@@ -158,6 +158,43 @@ export function Settings() {
     }
   };
 
+  const [machineProfile, setMachineProfileState] = useState("permanent");
+  useEffect(() => {
+    api.getMachineProfile().then(setMachineProfileState).catch(() => {});
+  }, []);
+
+  const changeProfile = async (profile: string) => {
+    setMachineProfileState(profile);
+    try {
+      await api.setMachineProfile(profile);
+    } catch (e) {
+      toast.error(String(e));
+    }
+  };
+
+  const leaveComputer = async () => {
+    const first = await confirmAction({
+      title: t("settings.leaveTitle"),
+      message: t("settings.leaveMessage"),
+      danger: true,
+      confirmLabel: t("settings.leaveConfirm1"),
+    });
+    if (!first) return;
+    const second = await confirmAction({
+      title: t("settings.leaveTitle2"),
+      message: t("settings.leaveMessage2"),
+      danger: true,
+      confirmLabel: t("settings.leaveConfirm2"),
+    });
+    if (!second) return;
+    try {
+      toast.success(t("settings.leaving"));
+      await api.leaveComputer(true);
+    } catch (e) {
+      toast.error(String(e));
+    }
+  };
+
   const saveName = async () => {
     setSavingName(true);
     try {
@@ -306,16 +343,42 @@ export function Settings() {
     <div className="space-y-6">
       <div>
         <SectionTitle title={t("settings.deviceTitle")} subtitle={t("settings.deviceSubtitle")} />
-        <Card className="p-4">
-          <label className="mb-1 block text-xs text-slate-500 dark:text-slate-400">
-            {t("settings.deviceNameLabel")}
-          </label>
-          <div className="flex gap-2">
-            <Input value={name} onChange={(e) => setName(e.target.value)} />
-            <Button onClick={saveName} disabled={savingName || !name.trim()}>
-              <Save size={15} /> {t("common.save")}
+        <Card className="space-y-3 p-4">
+          <div>
+            <label className="mb-1 block text-xs text-slate-500 dark:text-slate-400">
+              {t("settings.deviceNameLabel")}
+            </label>
+            <div className="flex gap-2">
+              <Input value={name} onChange={(e) => setName(e.target.value)} />
+              <Button onClick={saveName} disabled={savingName || !name.trim()}>
+                <Save size={15} /> {t("common.save")}
+              </Button>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <label className="mb-1 block text-xs text-slate-500 dark:text-slate-400">
+                {t("settings.machineProfile")}
+              </label>
+              <select
+                value={machineProfile}
+                onChange={(e) => changeProfile(e.target.value)}
+                className="rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-[13px] text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+              >
+                <option value="permanent">{t("settings.profilePermanent")}</option>
+                <option value="temporary">{t("settings.profileTemporary")}</option>
+                <option value="show">{t("settings.profileShow")}</option>
+              </select>
+            </div>
+            <Button variant="danger" onClick={leaveComputer}>
+              {t("settings.leaveButton")}
             </Button>
           </div>
+          {machineProfile === "temporary" && (
+            <p className="text-xs text-amber-600 dark:text-amber-400">
+              {t("settings.temporaryHint")}
+            </p>
+          )}
         </Card>
       </div>
 

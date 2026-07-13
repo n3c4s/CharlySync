@@ -166,6 +166,15 @@ impl IndexDb {
         })
     }
 
+    /// Erase every row (used by "leave this computer"). The database file
+    /// stays (it is open) but holds nothing afterwards.
+    pub fn wipe(&self) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute("DELETE FROM files", [])?;
+        conn.execute_batch("VACUUM;")?;
+        Ok(())
+    }
+
     /// Insert or update a file row.
     pub fn upsert(&self, folder_id: &str, file: &IndexedFile) -> Result<()> {
         let conn = self.conn.lock().unwrap();

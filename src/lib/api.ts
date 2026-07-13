@@ -40,6 +40,11 @@ export const api = {
     invoke<void>("set_folder_remotes", { id, remotes }),
   setFolderFilters: (id: string, devMode: boolean, disguiseMode: boolean) =>
     invoke<void>("set_folder_filters", { id, devMode, disguiseMode }),
+  getMachineProfile: () => invoke<string>("get_machine_profile"),
+  setMachineProfile: (profile: string) =>
+    invoke<void>("set_machine_profile", { profile }),
+  leaveComputer: (deleteFiles: boolean) =>
+    invoke<void>("leave_computer", { deleteFiles }),
   listApps: () => invoke<AppStatus[]>("list_apps"),
   installApp: (name: string) => invoke<void>("install_app", { name }),
   setWorkspaceApps: (apps: WorkspaceApp[]) =>

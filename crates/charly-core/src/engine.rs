@@ -1065,6 +1065,76 @@ impl Engine {
         }
     }
 
+    /// What kind of machine this is (permanent / temporary / show).
+    pub fn machine_profile(&self) -> String {
+        self.state().config.machine_profile.clone()
+    }
+
+    /// Change this machine's profile.
+    pub fn set_machine_profile(&self, profile: String) -> Result<()> {
+        let mut state = self.state_mut();
+        state.config.machine_profile = profile;
+        self.persist_config(&state)
+    }
+
+    /// Leave this computer: push pending changes one last time, then remove
+    /// the workspace from this machine — local folder copies (when
+    /// `delete_files`), index, identity, caches and configuration. Cloud and
+    /// peer copies are untouched. The caller clears OS credentials and exits.
+    pub async fn leave_computer(&self, delete_files: bool) -> Result<()> {
+        // Final best-effort push so nothing is lost.
+        let _ = self.sync_once().await;
+
+        // Stop background machinery.
+        if let Some(task) = self.inner.sync_task.lock().unwrap().take() {
+            task.abort();
+        }
+        *self.inner.watch.lock().unwrap() = None;
+        #[cfg(windows)]
+        {
+            let mounts: Vec<_> = {
+                let mut map = self.inner.mounts.lock().unwrap();
+                map.drain().map(|(_, m)| m).collect()
+            };
+            for mount in mounts {
+                let _ = mount.unregister();
+            }
+        }
+        self.inner.backends.lock().unwrap().clear();
+
+        // Remove local copies of the workspace.
+        let folders = self.folders();
+        if delete_files {
+            for f in &folders {
+                let _ = std::fs::remove_dir_all(&f.path);
+            }
+        }
+
+        // Wipe configuration, index and per-remote caches; forget identity.
+        {
+            let mut state = self.state_mut();
+            state.config = AppConfig::default();
+            self.persist_config(&state)?;
+        }
+        let _ = self.inner.index.wipe();
+        let dir = self.inner.paths.data_dir.clone();
+        let _ = std::fs::remove_file(dir.join("identity.json"));
+        if let Ok(entries) = std::fs::read_dir(&dir) {
+            for entry in entries.flatten() {
+                if entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with("uploaded-")
+                {
+                    let _ = std::fs::remove_file(entry.path());
+                }
+            }
+        }
+        let _ = std::fs::remove_dir_all(dir.join("blobs"));
+        tracing::info!("workspace removed from this machine");
+        Ok(())
+    }
+
     /// The applications declared in this workspace.
     pub fn workspace_apps(&self) -> Vec<crate::config::WorkspaceApp> {
         self.state().config.apps.clone()
