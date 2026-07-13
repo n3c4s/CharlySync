@@ -130,6 +130,13 @@ impl S3Backend {
         let client_options = object_store::ClientOptions::new()
             .with_timeout(std::time::Duration::from_secs(15 * 60))
             .with_connect_timeout(std::time::Duration::from_secs(10));
+        // The default retry policy (10 tries over 3 minutes) makes a bad
+        // endpoint block for minutes; fail within ~30s instead.
+        let retry = object_store::RetryConfig {
+            max_retries: 3,
+            retry_timeout: std::time::Duration::from_secs(30),
+            ..Default::default()
+        };
 
         let (store, supports_metadata): (Arc<dyn ObjectStore>, bool) = match cfg.provider.as_str()
         {
@@ -138,6 +145,7 @@ impl S3Backend {
                 // (empty = application default credentials).
                 let mut builder = object_store::gcp::GoogleCloudStorageBuilder::new()
                     .with_bucket_name(&cfg.bucket)
+                    .with_retry(retry)
                     .with_client_options(client_options);
                 if !cfg.access_key_id.trim().is_empty() {
                     builder = builder.with_service_account_path(cfg.access_key_id.trim());
@@ -154,6 +162,7 @@ impl S3Backend {
                     .with_container_name(&cfg.bucket)
                     .with_account(&cfg.access_key_id)
                     .with_access_key(secret_access_key)
+                    .with_retry(retry)
                     .with_client_options(client_options);
                 (
                     Arc::new(builder.build().map_err(|e| map_err("build azure", e))?),
@@ -189,6 +198,7 @@ impl S3Backend {
                 };
                 let builder = object_store::http::HttpBuilder::new()
                     .with_url(url)
+                    .with_retry(retry)
                     .with_client_options(client_options.with_allow_http(true));
                 // WebDAV has no custom-metadata support; uploads are trusted
                 // via the persistent local cache and size comparison instead.
@@ -203,6 +213,7 @@ impl S3Backend {
                     .with_region(&cfg.region)
                     .with_access_key_id(&cfg.access_key_id)
                     .with_secret_access_key(secret_access_key)
+                    .with_retry(retry)
                     .with_client_options(client_options);
 
                 if let Some(endpoint) = &cfg.endpoint {

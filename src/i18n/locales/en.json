@@ -52,6 +52,8 @@
     "heroAttention": "Something needs your attention",
     "heroOffline": "Offline",
     "heroOfflineSub": "No transport is active. Check your connections in Settings.",
+    "trafficUp": "uploaded",
+    "trafficDown": "downloaded",
     "statFolders": "Folders",
     "statFiles": "Files / Size",
     "statDevices": "Devices",

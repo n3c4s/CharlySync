@@ -226,9 +226,13 @@ pub async fn refresh_placeholders(
             _ => continue,
         };
         std::fs::create_dir_all(&parent)?;
+        // Windows requires a non-empty file identity blob on every
+        // placeholder (0x8007017C otherwise); we use the bucket-relative
+        // path, which is also what hydration resolves from.
         if let Err(e) = PlaceholderFile::new(&name)
             .metadata(Metadata::file().size(*size))
             .mark_in_sync()
+            .blob(rel.as_bytes().to_vec())
             .create::<&Path>(&parent)
         {
             tracing::warn!("placeholder {rel} failed: {e}");

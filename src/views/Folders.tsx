@@ -16,17 +16,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { homeDir } from "@tauri-apps/api/path";
 import { useStore } from "../store";
 import { api } from "../lib/api";
-import {
-  Badge,
-  Button,
-  Card,
-  CopyButton,
-  EmptyState,
-  Input,
-  SearchInput,
-  SectionTitle,
-  Toggle,
-} from "../components/ui";
+import { Button, Card, EmptyState, Input, SearchInput } from "../components/ui";
 import { formatBytes, relativeTime } from "../lib/format";
 import { toast } from "../lib/toast";
 import { confirmAction } from "../lib/confirm";
@@ -36,6 +26,36 @@ export function Folders() {
   const { folders, refreshFolders, s3Online, remotes } = useStore();
   const [mode, setMode] = useState<null | "new" | "link" | "cloud">(null);
   const [routing, setRouting] = useState<string | null>(null);
+
+  const [path, setPath] = useState("");
+  const [label, setLabel] = useState("");
+  const [linkId, setLinkId] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  const [dragOver, setDragOver] = useState(false);
+
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    getCurrentWebview()
+      .onDragDropEvent((event) => {
+        if (event.payload.type === "enter" || event.payload.type === "over") {
+          setDragOver(true);
+        } else if (event.payload.type === "leave") {
+          setDragOver(false);
+        } else if (event.payload.type === "drop") {
+          setDragOver(false);
+          const dropped = event.payload.paths[0];
+          if (dropped) {
+            setPath(dropped);
+            setLabel(dropped.split(/[\\/]/).filter(Boolean).pop() ?? dropped);
+            setMode("new");
+          }
+        }
+      })
+      .then((u) => (unlisten = u));
+    return () => unlisten?.();
+  }, []);
 
   const routingSummary = (list: string[] | null) => {
     if (list === null) return t("folders.allConnections");
@@ -71,35 +91,6 @@ export function Folders() {
       toast.error(String(e));
     }
   };
-  const [path, setPath] = useState("");
-  const [label, setLabel] = useState("");
-  const [linkId, setLinkId] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [query, setQuery] = useState("");
-  const [dragOver, setDragOver] = useState(false);
-
-  useEffect(() => {
-    let unlisten: (() => void) | undefined;
-    getCurrentWebview()
-      .onDragDropEvent((event) => {
-        if (event.payload.type === "enter" || event.payload.type === "over") {
-          setDragOver(true);
-        } else if (event.payload.type === "leave") {
-          setDragOver(false);
-        } else if (event.payload.type === "drop") {
-          setDragOver(false);
-          const dropped = event.payload.paths[0];
-          if (dropped) {
-            setPath(dropped);
-            setLabel(dropped.split(/[\\/]/).filter(Boolean).pop() ?? dropped);
-            setMode("new");
-          }
-        }
-      })
-      .then((u) => (unlisten = u));
-    return () => unlisten?.();
-  }, []);
 
   const toggleEncrypted = async (f: { id: string; label: string; encrypted: boolean }) => {
     const enabling = !f.encrypted;
@@ -190,7 +181,6 @@ export function Folders() {
       reset();
     } catch (e) {
       setError(String(e));
-      toast.error(String(e));
     } finally {
       setBusy(false);
     }
@@ -229,9 +219,12 @@ export function Folders() {
       f.path.toLowerCase().includes(query.toLowerCase()),
   );
 
+  const iconButton =
+    "grid h-7 w-7 place-items-center rounded-md text-slate-400 transition-colors hover:bg-slate-200/70 hover:text-slate-700 dark:hover:bg-slate-700/70 dark:hover:text-slate-200";
+
   return (
     <div
-      className={`space-y-5 rounded-xl transition-colors ${
+      className={`space-y-4 rounded-xl transition-colors ${
         dragOver ? "outline-dashed outline-2 outline-indigo-500" : ""
       }`}
     >
@@ -241,45 +234,29 @@ export function Folders() {
         </div>
       )}
 
-      <SectionTitle
-        title={t("folders.title")}
-        subtitle={t("folders.subtitle")}
-        action={
-          <div className="flex gap-2">
-            <Button variant="ghost" onClick={() => setMode("link")}>
-              <Link2 size={15} /> {t("folders.link")}
-            </Button>
-            <Button onClick={() => setMode("new")}>
-              <FolderPlus size={15} /> {t("folders.add")}
-            </Button>
-          </div>
-        }
-      />
-
       {s3Online && !folders.some((f) => f.on_demand) && mode !== "cloud" && (
-        <Card className="flex items-center justify-between gap-4 border-indigo-200 bg-indigo-50/50 p-4 dark:border-indigo-500/30 dark:bg-indigo-500/10">
-          <div className="flex items-center gap-3">
-            <div className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-indigo-500 text-white">
-              <Cloud size={22} />
+        <div className="flex items-center justify-between gap-4 rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 px-5 py-4 text-white shadow-md">
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white/15">
+              <Cloud size={20} />
             </div>
-            <div>
-              <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                Blackpixel Cloud
-              </p>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                {t("folders.cloudBannerHint")}
-              </p>
+            <div className="min-w-0">
+              <p className="text-sm font-semibold">Blackpixel Cloud</p>
+              <p className="truncate text-xs text-white/70">{t("folders.cloudBannerHint")}</p>
             </div>
           </div>
-          <Button onClick={openCloudMode}>
-            <Cloud size={15} /> {t("folders.cloudCreate")}
+          <Button
+            onClick={openCloudMode}
+            className="!bg-white !text-indigo-700 hover:!bg-indigo-50"
+          >
+            {t("folders.cloudCreate")}
           </Button>
-        </Card>
+        </div>
       )}
 
       {mode && (
         <Card className="space-y-3 p-4">
-          <p className="text-sm font-medium text-slate-700 dark:text-slate-200">
+          <p className="text-[13px] font-semibold text-slate-800 dark:text-slate-100">
             {mode === "link"
               ? t("folders.formTitleLink")
               : mode === "cloud"
@@ -287,9 +264,7 @@ export function Folders() {
                 : t("folders.formTitleNew")}
           </p>
           {mode === "cloud" && (
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              {t("folders.cloudHint")}
-            </p>
+            <p className="text-xs text-slate-500 dark:text-slate-400">{t("folders.cloudHint")}</p>
           )}
           {mode === "link" && (
             <div>
@@ -349,160 +324,200 @@ export function Folders() {
         </Card>
       )}
 
-      {folders.length > 1 && (
-        <SearchInput
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder={t("folders.searchPlaceholder")}
-        />
-      )}
+      <Card>
+        {/* Toolbar */}
+        <div className="flex items-center gap-2 border-b border-slate-100 px-3 py-2.5 dark:border-slate-800">
+          <h2 className="px-1 text-[13px] font-semibold text-slate-800 dark:text-slate-100">
+            {t("folders.title")}
+          </h2>
+          <div className="ml-auto flex items-center gap-2">
+            {folders.length > 1 && (
+              <SearchInput
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder={t("folders.searchPlaceholder")}
+                className="!h-7 w-52 !text-xs"
+              />
+            )}
+            <Button variant="ghost" onClick={() => setMode("link")} className="!h-7 !px-2.5 !text-xs">
+              <Link2 size={13} /> {t("folders.link")}
+            </Button>
+            <Button onClick={() => setMode("new")} className="!h-7 !px-2.5 !text-xs">
+              <FolderPlus size={13} /> {t("folders.add")}
+            </Button>
+          </div>
+        </div>
 
-      {folders.length === 0 && !mode ? (
-        <EmptyState
-          icon={<Folder size={36} />}
-          title={t("folders.emptyTitle")}
-          hint={t("folders.emptyHint")}
-        />
-      ) : filtered.length === 0 ? (
-        <p className="py-8 text-center text-sm text-slate-500 dark:text-slate-500">
-          {t("folders.noResults")}
-        </p>
-      ) : (
-        <div className="space-y-3">
-          {filtered.map((f) => (
-            <Card key={f.id} className="p-4">
-              <div className="flex items-start justify-between gap-4">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <Folder size={16} className="text-indigo-500 dark:text-indigo-300" />
-                    <p className="truncate text-sm font-semibold text-slate-900 dark:text-slate-100">
-                      {f.label}
-                    </p>
-                    <Badge tone={f.enabled ? "green" : "slate"}>
-                      {f.enabled ? t("folders.toggleOn") : t("folders.toggleOff")}
-                    </Badge>
-                    {f.encrypted && (
-                      <Badge tone="indigo">
-                        <Lock size={11} /> {t("folders.encrypted")}
-                      </Badge>
-                    )}
-                    {f.on_demand && (
-                      <Badge tone="indigo">
-                        <Cloud size={11} /> {t("folders.onDemand")}
-                      </Badge>
-                    )}
+        {folders.length === 0 ? (
+          <div className="p-6">
+            <EmptyState
+              icon={<Folder size={26} />}
+              title={t("folders.emptyTitle")}
+              hint={t("folders.emptyHint")}
+            />
+          </div>
+        ) : filtered.length === 0 ? (
+          <p className="py-10 text-center text-xs text-slate-400 dark:text-slate-500">
+            {t("folders.noResults")}
+          </p>
+        ) : (
+          <ul className="divide-y divide-slate-50 dark:divide-slate-800/60">
+            {filtered.map((f) => (
+              <li key={f.id} className="group px-3 py-2.5 transition-colors hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                <div className="flex items-center gap-3">
+                  {/* Status icon */}
+                  <div className="relative shrink-0">
+                    <div
+                      className={`grid h-9 w-9 place-items-center rounded-lg ${
+                        f.on_demand
+                          ? "bg-indigo-500/10 text-indigo-500"
+                          : "bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400"
+                      }`}
+                    >
+                      {f.on_demand ? <Cloud size={17} /> : <Folder size={17} />}
+                    </div>
+                    <span
+                      className={`absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-white dark:border-slate-900 ${
+                        f.enabled ? "bg-emerald-500" : "bg-slate-300 dark:bg-slate-600"
+                      }`}
+                      title={f.enabled ? t("folders.toggleOn") : t("folders.toggleOff")}
+                    />
                   </div>
-                  <p className="mt-1 truncate text-xs text-slate-500 dark:text-slate-500">
-                    {f.path}
-                  </p>
-                  <div className="mt-2 flex items-center gap-3 text-xs text-slate-500 dark:text-slate-400">
-                    <span>{t("folders.files", { count: f.stats.file_count })}</span>
-                    <span>·</span>
-                    <span>{formatBytes(f.stats.total_bytes)}</span>
-                    <span>·</span>
-                    <span>
-                      {f.last_synced_ms
-                        ? t("folders.lastSync", { time: relativeTime(f.last_synced_ms) })
-                        : t("folders.neverSynced")}
-                    </span>
-                    <span>·</span>
-                    {!f.on_demand && (
+
+                  {/* Name + path */}
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5">
+                      <p className="truncate text-[13px] font-medium text-slate-900 dark:text-slate-100">
+                        {f.label}
+                      </p>
+                      {f.encrypted && <Lock size={11} className="shrink-0 text-indigo-400" />}
+                    </div>
+                    <p className="truncate text-[11px] text-slate-400 dark:text-slate-500">
+                      {f.path}
+                    </p>
+                  </div>
+
+                  {/* Meta */}
+                  <div className="hidden shrink-0 text-right text-[11px] leading-4 text-slate-400 tabular-nums dark:text-slate-500 md:block">
+                    <p>
+                      {t("folders.files", { count: f.stats.file_count })} ·{" "}
+                      {formatBytes(f.stats.total_bytes)}
+                    </p>
+                    <p>
+                      {f.on_demand
+                        ? t("folders.onDemand")
+                        : `${routingSummary(f.remotes)} · ${
+                            f.last_synced_ms
+                              ? t("folders.lastSync", { time: relativeTime(f.last_synced_ms) })
+                              : t("folders.neverSynced")
+                          }`}
+                    </p>
+                  </div>
+
+                  {/* Actions (revealed on hover) */}
+                  <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
+                    {f.on_demand ? (
+                      <button
+                        className={iconButton}
+                        onClick={() => freeSpace(f.id, f.label)}
+                        title={t("folders.freeSpaceTitle")}
+                      >
+                        <HardDriveDownload size={14} />
+                      </button>
+                    ) : (
                       <>
-                        <span className="flex items-center gap-1">
-                          <Server size={11} /> {routingSummary(f.remotes)}
-                        </span>
-                        <span>·</span>
+                        <button
+                          className={`${iconButton} ${routing === f.id ? "bg-slate-200/70 text-slate-700 dark:bg-slate-700/70 dark:text-slate-200" : ""}`}
+                          onClick={() => setRouting(routing === f.id ? null : f.id)}
+                          title={t("folders.routeTitle")}
+                        >
+                          <Server size={14} />
+                        </button>
+                        <button
+                          className={iconButton}
+                          onClick={() => toggleEncrypted(f)}
+                          title={f.encrypted ? t("folders.encryptOff") : t("folders.encryptOn")}
+                        >
+                          {f.encrypted ? <Lock size={14} /> : <LockOpen size={14} />}
+                        </button>
+                        <button
+                          className={iconButton}
+                          onClick={() => scan(f.id)}
+                          title={t("folders.scanTitle")}
+                        >
+                          <RefreshCw size={14} />
+                        </button>
                       </>
                     )}
-                    <span className="flex items-center gap-1">
-                      {t("common.id")}: <code className="text-slate-600 dark:text-slate-300">{f.id}</code>
-                      <CopyButton value={f.id} label="" />
-                    </span>
-                  </div>
-                </div>
-                <div className="flex shrink-0 items-center gap-3">
-                  <Toggle
-                    checked={f.enabled}
-                    onChange={(next) => toggleEnabled(f.id, next)}
-                    label={f.enabled ? t("folders.toggleOn") : t("folders.toggleOff")}
-                  />
-                  {f.on_demand ? (
-                    <Button
-                      variant="ghost"
-                      onClick={() => freeSpace(f.id, f.label)}
-                      title={t("folders.freeSpaceTitle")}
+                    <button
+                      className={`${iconButton} hover:!bg-rose-500/10 hover:!text-rose-500`}
+                      onClick={() => remove(f.id, f.label)}
+                      title={t("common.delete")}
                     >
-                      <HardDriveDownload size={14} /> {t("folders.freeSpace")}
-                    </Button>
-                  ) : (
-                    <>
-                      <Button
-                        variant={routing === f.id ? "subtle" : "ghost"}
-                        onClick={() => setRouting(routing === f.id ? null : f.id)}
-                        title={t("folders.routeTitle")}
-                      >
-                        <Server size={14} />
-                      </Button>
-                      <Button
-                        variant={f.encrypted ? "subtle" : "ghost"}
-                        onClick={() => toggleEncrypted(f)}
-                        title={f.encrypted ? t("folders.encryptOff") : t("folders.encryptOn")}
-                      >
-                        {f.encrypted ? <Lock size={14} /> : <LockOpen size={14} />}
-                      </Button>
-                      <Button variant="ghost" onClick={() => scan(f.id)} title={t("folders.scanTitle")}>
-                        <RefreshCw size={14} />
-                      </Button>
-                    </>
-                  )}
-                  <Button variant="danger" onClick={() => remove(f.id, f.label)}>
-                    <Trash2 size={14} />
-                  </Button>
-                </div>
-              </div>
-
-              {routing === f.id && !f.on_demand && (
-                <div className="mt-3 border-t border-dashed border-slate-200 pt-3 dark:border-slate-800">
-                  <p className="mb-2 text-xs font-medium text-slate-500 dark:text-slate-400">
-                    {t("folders.routeHint")}
-                  </p>
-                  <div className="flex flex-wrap items-center gap-4">
-                    <label className="flex cursor-pointer items-center gap-2 text-sm text-slate-700 dark:text-slate-200">
-                      <input
-                        type="checkbox"
-                        checked={f.remotes === null}
-                        onChange={(e) => setAllRemotes(f.id, e.target.checked)}
-                        className="h-4 w-4 accent-indigo-500"
-                      />
-                      {t("folders.allConnections")}
-                    </label>
-                    {f.remotes !== null &&
-                      remotes.map((r) => (
-                        <label
-                          key={r.id}
-                          className="flex cursor-pointer items-center gap-2 text-sm text-slate-700 dark:text-slate-200"
-                        >
-                          <input
-                            type="checkbox"
-                            checked={f.remotes?.includes(r.id) ?? false}
-                            onChange={() => toggleFolderRemote(f.id, f.remotes, r.id)}
-                            className="h-4 w-4 accent-indigo-500"
-                          />
-                          {r.name}
-                        </label>
-                      ))}
+                      <Trash2 size={14} />
+                    </button>
                   </div>
-                  {f.remotes !== null && f.remotes.length === 0 && (
-                    <p className="mt-2 text-xs text-amber-600 dark:text-amber-400">
-                      {t("folders.noConnectionsHint")}
-                    </p>
-                  )}
+
+                  {/* Enabled switch */}
+                  <button
+                    onClick={() => toggleEnabled(f.id, !f.enabled)}
+                    aria-pressed={f.enabled}
+                    className={`relative h-[18px] w-8 shrink-0 rounded-full transition-colors ${
+                      f.enabled ? "bg-emerald-500" : "bg-slate-300 dark:bg-slate-600"
+                    }`}
+                    title={f.enabled ? t("folders.toggleOn") : t("folders.toggleOff")}
+                  >
+                    <span
+                      className={`absolute top-0.5 h-3.5 w-3.5 rounded-full bg-white shadow transition-transform ${
+                        f.enabled ? "translate-x-[15px]" : "translate-x-0.5"
+                      }`}
+                    />
+                  </button>
                 </div>
-              )}
-            </Card>
-          ))}
-        </div>
-      )}
+
+                {routing === f.id && !f.on_demand && (
+                  <div className="ml-12 mt-2 rounded-lg bg-slate-50 px-3 py-2.5 dark:bg-slate-800/50">
+                    <p className="mb-2 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                      {t("folders.routeHint")}
+                    </p>
+                    <div className="flex flex-wrap items-center gap-4">
+                      <label className="flex cursor-pointer items-center gap-1.5 text-xs text-slate-700 dark:text-slate-200">
+                        <input
+                          type="checkbox"
+                          checked={f.remotes === null}
+                          onChange={(e) => setAllRemotes(f.id, e.target.checked)}
+                          className="h-3.5 w-3.5 accent-indigo-500"
+                        />
+                        {t("folders.allConnections")}
+                      </label>
+                      {f.remotes !== null &&
+                        remotes.map((r) => (
+                          <label
+                            key={r.id}
+                            className="flex cursor-pointer items-center gap-1.5 text-xs text-slate-700 dark:text-slate-200"
+                          >
+                            <input
+                              type="checkbox"
+                              checked={f.remotes?.includes(r.id) ?? false}
+                              onChange={() => toggleFolderRemote(f.id, f.remotes, r.id)}
+                              className="h-3.5 w-3.5 accent-indigo-500"
+                            />
+                            {r.name}
+                          </label>
+                        ))}
+                    </div>
+                    {f.remotes !== null && f.remotes.length === 0 && (
+                      <p className="mt-1.5 text-[11px] text-amber-600 dark:text-amber-400">
+                        {t("folders.noConnectionsHint")}
+                      </p>
+                    )}
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
     </div>
   );
 }

@@ -119,8 +119,13 @@ pub fn run() {
             app.manage(log_guard);
             tracing_subscriber::fmt()
                 .with_env_filter(
-                    tracing_subscriber::EnvFilter::try_from_default_env()
-                        .unwrap_or_else(|_| "info,charlysync=debug,charly_core=debug".into()),
+                    tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| {
+                        // iroh's network probes are extremely chatty; keep the
+                        // log readable for actual sync diagnostics.
+                        "info,charlysync=debug,charly_core=debug,iroh=error,netwatch=error,\
+                         portmapper=error,hickory_resolver=off"
+                            .into()
+                    }),
                 )
                 .with_writer(log_writer)
                 .with_ansi(false)
@@ -167,16 +172,28 @@ pub fn run() {
                     return;
                 }
                 // Bring the S3 relay online if it was configured previously.
-                // Bring every configured storage connection online.
+                // Bring every configured storage connection online — in
+                // parallel, so one unreachable endpoint can't delay the rest
+                // or the sync loop.
                 for remote in p2p_engine.remotes() {
-                    match commands::stored_secret(&remote) {
-                        Ok(secret) => {
-                            if let Err(e) = p2p_engine.connect_remote(&remote.id, &secret).await {
-                                tracing::warn!("connection '{}' failed: {e}", remote.name);
+                    let engine = p2p_engine.clone();
+                    tauri::async_runtime::spawn(async move {
+                        match commands::stored_secret(&remote) {
+                            Ok(secret) => {
+                                if let Err(e) = engine.connect_remote(&remote.id, &secret).await {
+                                    tracing::warn!("connection '{}' failed: {e}", remote.name);
+                                    engine.emit(charly_core::EngineEvent::Log {
+                                        level: "error".into(),
+                                        message: format!(
+                                            "Connection '{}' failed: {e}",
+                                            remote.name
+                                        ),
+                                    });
+                                }
                             }
+                            Err(e) => tracing::warn!("{e}"),
                         }
-                        Err(e) => tracing::warn!("{e}"),
-                    }
+                    });
                 }
 
                 // Begin periodic synchronization. Local changes trigger a

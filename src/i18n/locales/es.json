@@ -52,6 +52,8 @@
     "heroAttention": "Algo necesita tu atención",
     "heroOffline": "Sin conexión",
     "heroOfflineSub": "Ningún transporte activo. Revisa tus conexiones en Ajustes.",
+    "trafficUp": "subido",
+    "trafficDown": "descargado",
     "statFolders": "Carpetas",
     "statFiles": "Archivos / Tamaño",
     "statDevices": "Dispositivos",
