@@ -63,6 +63,15 @@ export interface S3Listing {
   files: S3File[];
 }
 
+// One adoptable folder from a connection's workspace manifest.
+export interface WorkspaceFolder {
+  id: string;
+  label: string;
+  encrypted: boolean;
+  dev_mode: boolean;
+  disguise_mode: boolean;
+}
+
 // A configured storage connection plus live status.
 export interface RemoteStatus {
   id: string;

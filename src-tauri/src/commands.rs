@@ -380,6 +380,35 @@ pub async fn free_space(engine: State<'_, Engine>, id: String) -> Result<u64, St
     }
 }
 
+/// Workspace folders published to a connection that this device has not
+/// configured yet (adoptable).
+#[tauri::command]
+pub async fn fetch_workspace(
+    engine: State<'_, Engine>,
+    remote: Option<String>,
+) -> Result<Vec<charly_core::WorkspaceFolder>, String> {
+    let engine = engine.inner().clone();
+    engine
+        .fetch_workspace(remote.as_deref())
+        .await
+        .map_err(err_string)
+}
+
+/// Adopt workspace folders on this device under `base_path`.
+#[tauri::command]
+pub async fn adopt_workspace(
+    engine: State<'_, Engine>,
+    remote: Option<String>,
+    base_path: String,
+    folder_ids: Vec<String>,
+) -> Result<u32, String> {
+    let engine = engine.inner().clone();
+    engine
+        .adopt_workspace(remote.as_deref(), base_path.into(), folder_ids)
+        .await
+        .map_err(err_string)
+}
+
 /// Whether an E2E master key is currently loaded.
 #[tauri::command]
 pub fn e2e_status(engine: State<'_, Engine>) -> bool {

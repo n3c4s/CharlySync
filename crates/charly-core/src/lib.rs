@@ -26,6 +26,7 @@ pub mod watcher;
 pub use config::{AppConfig, AppPaths, FolderConfig, PeerConfig, RemoteConfig, S3Config};
 pub use engine::{
     ConflictEntry, DeviceInfo, Engine, EngineEvent, FolderStatus, RemoteStatus, SyncStats,
+    WorkspaceFolder,
 };
 pub use sync_engine::{decide, SyncDecision};
 pub use error::{CoreError, Result};

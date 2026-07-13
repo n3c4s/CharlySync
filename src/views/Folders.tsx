@@ -20,6 +20,7 @@ import { Button, Card, EmptyState, Input, SearchInput } from "../components/ui";
 import { formatBytes, relativeTime } from "../lib/format";
 import { toast } from "../lib/toast";
 import { confirmAction } from "../lib/confirm";
+import type { WorkspaceFolder } from "../lib/types";
 
 export function Folders() {
   const { t } = useTranslation();
@@ -156,6 +157,50 @@ export function Folders() {
     }
   };
 
+  // ---- Workspace adoption ("set up this computer") -------------------------
+  const [adoptList, setAdoptList] = useState<WorkspaceFolder[] | null>(null);
+  const [adoptSelected, setAdoptSelected] = useState<Set<string>>(new Set());
+  const [adoptBase, setAdoptBase] = useState("");
+  const [adoptBusy, setAdoptBusy] = useState(false);
+
+  const openAdopt = async () => {
+    setAdoptBusy(true);
+    try {
+      const list = await api.fetchWorkspace(null);
+      if (list.length === 0) {
+        toast.success(t("folders.adoptNothing"));
+        return;
+      }
+      setAdoptList(list);
+      setAdoptSelected(new Set(list.map((f) => f.id)));
+      try {
+        const home = await homeDir();
+        setAdoptBase(`${home}\\Blackpixel`);
+      } catch {
+        // User picks a path manually.
+      }
+    } catch (e) {
+      toast.error(String(e));
+    } finally {
+      setAdoptBusy(false);
+    }
+  };
+
+  const submitAdopt = async () => {
+    if (!adoptBase || adoptSelected.size === 0) return;
+    setAdoptBusy(true);
+    try {
+      const n = await api.adoptWorkspace(null, adoptBase, [...adoptSelected]);
+      toast.success(t("folders.adoptSuccess", { count: n }));
+      setAdoptList(null);
+      await refreshFolders();
+    } catch (e) {
+      toast.error(String(e));
+    } finally {
+      setAdoptBusy(false);
+    }
+  };
+
   const freeSpace = async (id: string, folderLabel: string) => {
     try {
       const freed = await api.freeSpace(id);
@@ -269,6 +314,62 @@ export function Folders() {
         </div>
       )}
 
+      {adoptList && (
+        <Card className="space-y-3 p-4">
+          <p className="text-[13px] font-semibold text-slate-800 dark:text-slate-100">
+            {t("folders.adoptFormTitle")}
+          </p>
+          <p className="text-xs text-slate-500 dark:text-slate-400">{t("folders.adoptHint")}</p>
+          <div>
+            <label className="mb-1 block text-xs text-slate-500 dark:text-slate-400">
+              {t("folders.adoptBaseLabel")}
+            </label>
+            <div className="flex gap-2">
+              <Input value={adoptBase} onChange={(e) => setAdoptBase(e.target.value)} />
+              <Button
+                variant="subtle"
+                onClick={async () => {
+                  const dir = await api.pickDirectory();
+                  if (dir) setAdoptBase(dir);
+                }}
+              >
+                {t("common.choose")}
+              </Button>
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-3">
+            {adoptList.map((f) => (
+              <label
+                key={f.id}
+                className="flex cursor-pointer items-center gap-1.5 rounded-md border border-slate-200 px-2.5 py-1.5 text-xs text-slate-700 dark:border-slate-700 dark:text-slate-200"
+              >
+                <input
+                  type="checkbox"
+                  checked={adoptSelected.has(f.id)}
+                  onChange={(e) => {
+                    const next = new Set(adoptSelected);
+                    if (e.target.checked) next.add(f.id);
+                    else next.delete(f.id);
+                    setAdoptSelected(next);
+                  }}
+                  className="h-3.5 w-3.5 accent-indigo-500"
+                />
+                {f.label}
+                {f.encrypted && <Lock size={11} className="text-indigo-400" />}
+              </label>
+            ))}
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button variant="ghost" onClick={() => setAdoptList(null)}>
+              {t("common.cancel")}
+            </Button>
+            <Button onClick={submitAdopt} disabled={adoptBusy || !adoptBase || adoptSelected.size === 0}>
+              {adoptBusy ? t("common.saving") : t("folders.adoptConfirm")}
+            </Button>
+          </div>
+        </Card>
+      )}
+
       {mode && (
         <Card className="space-y-3 p-4">
           <p className="text-[13px] font-semibold text-slate-800 dark:text-slate-100">
@@ -353,6 +454,17 @@ export function Folders() {
                 placeholder={t("folders.searchPlaceholder")}
                 className="!h-7 w-52 !text-xs"
               />
+            )}
+            {s3Online && (
+              <Button
+                variant="ghost"
+                onClick={openAdopt}
+                disabled={adoptBusy}
+                className="!h-7 !px-2.5 !text-xs"
+                title={t("folders.adoptTitle")}
+              >
+                <HardDriveDownload size={13} /> {t("folders.adopt")}
+              </Button>
             )}
             <Button variant="ghost" onClick={() => setMode("link")} className="!h-7 !px-2.5 !text-xs">
               <Link2 size={13} /> {t("folders.link")}

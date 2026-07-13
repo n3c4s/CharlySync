@@ -91,6 +91,27 @@ pub struct RemoteStatus {
     pub connected: bool,
 }
 
+/// One folder as described in the device-independent workspace manifest
+/// (published to every connection so a fresh machine can adopt it).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WorkspaceFolder {
+    pub id: String,
+    pub label: String,
+    #[serde(default)]
+    pub encrypted: bool,
+    #[serde(default)]
+    pub dev_mode: bool,
+    #[serde(default)]
+    pub disguise_mode: bool,
+}
+
+/// The workspace manifest stored as `<prefix>/workspace.json`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WorkspaceManifest {
+    pub version: u32,
+    pub folders: Vec<WorkspaceFolder>,
+}
+
 /// A conflict copy and the original file it relates to.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ConflictEntry {
@@ -1014,6 +1035,13 @@ impl Engine {
 
     /// Push + pull every folder against one storage connection.
     async fn s3_pass(&self, remote: &RemoteConfig, backend: &Arc<S3Backend>, folders: &[String]) {
+        // Keep the adoptable workspace manifest current (skipped when
+        // unchanged, so this is free on idle passes).
+        if let Ok(body) = serde_json::to_vec(&self.workspace_manifest()) {
+            if let Err(e) = backend.put_workspace(&body).await {
+                tracing::debug!("workspace publish to {} failed: {e}", remote.name);
+            }
+        }
         for folder_id in folders {
             match self.s3_sync_folder(&remote.id, backend, folder_id).await {
                 Ok(_) => self.mark_synced(folder_id),
@@ -1032,6 +1060,99 @@ impl Engine {
                 }
             }
         }
+    }
+
+    /// The device-independent description of this workspace (no paths).
+    fn workspace_manifest(&self) -> WorkspaceManifest {
+        WorkspaceManifest {
+            version: 1,
+            folders: self
+                .folders()
+                .into_iter()
+                .filter(|f| !f.on_demand)
+                .map(|f| WorkspaceFolder {
+                    id: f.id,
+                    label: f.label,
+                    encrypted: f.encrypted,
+                    dev_mode: f.dev_mode,
+                    disguise_mode: f.disguise_mode,
+                })
+                .collect(),
+        }
+    }
+
+    /// Read a connection's workspace manifest (folders not yet configured on
+    /// this device can then be adopted).
+    pub async fn fetch_workspace(&self, remote: Option<&str>) -> Result<Vec<WorkspaceFolder>> {
+        let backend = self.backend_for(remote)?;
+        let Some(body) = backend.get_workspace().await? else {
+            return Ok(Vec::new());
+        };
+        let manifest: WorkspaceManifest = serde_json::from_slice(&body)?;
+        let local: std::collections::HashSet<String> =
+            self.folders().into_iter().map(|f| f.id).collect();
+        Ok(manifest
+            .folders
+            .into_iter()
+            .filter(|f| !local.contains(&f.id))
+            .collect())
+    }
+
+    /// Adopt workspace folders on this device: each selected folder is
+    /// linked by its shared id under `base_path/<label>`, inheriting filters
+    /// and encryption flags. Contents arrive through the normal sync flow.
+    /// Returns how many folders were adopted.
+    pub async fn adopt_workspace(
+        &self,
+        remote: Option<&str>,
+        base_path: std::path::PathBuf,
+        folder_ids: Vec<String>,
+    ) -> Result<u32> {
+        let available = self.fetch_workspace(remote).await?;
+        let selected: Vec<WorkspaceFolder> = available
+            .into_iter()
+            .filter(|f| folder_ids.contains(&f.id))
+            .collect();
+        if selected.is_empty() {
+            return Ok(0);
+        }
+        if selected.iter().any(|f| f.encrypted) && !self.e2e_configured() {
+            return Err(CoreError::Config(
+                "some folders are E2E-encrypted; set the E2E key in Settings first".into(),
+            ));
+        }
+
+        let mut adopted = 0u32;
+        {
+            let mut state = self.state_mut();
+            for f in &selected {
+                let dir = sanitize_dir_name(&f.label);
+                let path = base_path.join(dir);
+                std::fs::create_dir_all(&path)?;
+                state.config.folders.push(FolderConfig {
+                    id: f.id.clone(),
+                    label: f.label.clone(),
+                    path,
+                    enabled: true,
+                    encrypted: f.encrypted,
+                    on_demand: false,
+                    remotes: None,
+                    dev_mode: f.dev_mode,
+                    disguise_mode: f.disguise_mode,
+                });
+                adopted += 1;
+            }
+            self.persist_config(&state)?;
+        }
+        self.restart_watching()?;
+        self.inner
+            .dirty
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+        self.emit(EngineEvent::Log {
+            level: "info".into(),
+            message: format!("Adopted {adopted} workspace folder(s); downloading"),
+        });
+        Ok(adopted)
     }
 
     /// Run a full synchronization pass: P2P peers plus every connected
@@ -1964,6 +2085,20 @@ impl P2pHandler for Engine {
         let root = self.folder_path(folder).ok()?;
         Some(resolve_path(&root, rel_path))
     }
+}
+
+/// Make a folder label safe as a directory name on every platform.
+fn sanitize_dir_name(label: &str) -> String {
+    let cleaned: String = label
+        .chars()
+        .map(|c| match c {
+            '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*' => '-',
+            c if (c as u32) < 0x20 => '-',
+            c => c,
+        })
+        .collect();
+    let trimmed = cleaned.trim().trim_end_matches('.').to_string();
+    if trimmed.is_empty() { "folder".to_string() } else { trimmed }
 }
 
 /// Current Unix time in milliseconds.

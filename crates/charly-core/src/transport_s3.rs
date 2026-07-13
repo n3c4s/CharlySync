@@ -110,6 +110,8 @@ pub struct S3Backend {
     manifest_etags: Mutex<HashMap<String, String>>,
     /// Per-path timestamp of the last version snapshot (cooldown).
     last_snapshot: Mutex<HashMap<String, i64>>,
+    /// Hash of the last workspace manifest pushed this session.
+    pushed_workspace: Mutex<Option<String>>,
 }
 
 fn map_err(context: &str, e: impl std::fmt::Display) -> CoreError {
@@ -272,6 +274,39 @@ impl S3Backend {
             pushed_manifests: Mutex::new(HashMap::new()),
             manifest_etags: Mutex::new(HashMap::new()),
             last_snapshot: Mutex::new(HashMap::new()),
+            pushed_workspace: Mutex::new(None),
+        }
+    }
+
+    /// Publish the device-independent workspace manifest (folder list with
+    /// filters/flags, no absolute paths) so a fresh machine can adopt the
+    /// whole workspace in one step. Skips the upload when unchanged.
+    pub async fn put_workspace(&self, body: &[u8]) -> Result<()> {
+        let hash = blake3::hash(body).to_hex().to_string();
+        if self.pushed_workspace.lock().unwrap().as_deref() == Some(&hash) {
+            return Ok(());
+        }
+        let path = self.join(&["workspace.json"]);
+        self.store
+            .put(&path, PutPayload::from(body.to_vec()))
+            .await
+            .map_err(|e| map_err("put_workspace", e))?;
+        *self.pushed_workspace.lock().unwrap() = Some(hash);
+        Ok(())
+    }
+
+    /// Fetch the workspace manifest, if this connection has one.
+    pub async fn get_workspace(&self) -> Result<Option<Vec<u8>>> {
+        let path = self.join(&["workspace.json"]);
+        match self.store.get(&path).await {
+            Ok(res) => Ok(Some(
+                res.bytes()
+                    .await
+                    .map_err(|e| map_err("read_workspace", e))?
+                    .to_vec(),
+            )),
+            Err(object_store::Error::NotFound { .. }) => Ok(None),
+            Err(e) => Err(map_err("get_workspace", e)),
         }
     }
 

@@ -12,6 +12,7 @@ import type {
   S3Config,
   S3File,
   S3Listing,
+  WorkspaceFolder,
 } from "./types";
 
 export const api = {
@@ -37,6 +38,10 @@ export const api = {
     invoke<void>("set_folder_remotes", { id, remotes }),
   setFolderFilters: (id: string, devMode: boolean, disguiseMode: boolean) =>
     invoke<void>("set_folder_filters", { id, devMode, disguiseMode }),
+  fetchWorkspace: (remote: string | null) =>
+    invoke<WorkspaceFolder[]>("fetch_workspace", { remote }),
+  adoptWorkspace: (remote: string | null, basePath: string, folderIds: string[]) =>
+    invoke<number>("adopt_workspace", { remote, basePath, folderIds }),
   scanFolder: (id: string) => invoke("scan_folder", { id }),
   scanAll: () => invoke<void>("scan_all"),
 

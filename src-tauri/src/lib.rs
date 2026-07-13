@@ -252,6 +252,8 @@ pub fn run() {
             commands::s3_list_trash,
             commands::s3_restore,
             commands::create_cloud_folder,
+            commands::fetch_workspace,
+            commands::adopt_workspace,
             commands::free_space,
             commands::e2e_status,
             commands::set_e2e_key,
