@@ -406,6 +406,7 @@ impl Engine {
             enabled: true,
             encrypted: false,
             on_demand: false,
+            remotes: None,
         };
         {
             let mut state = self.state_mut();
@@ -434,6 +435,7 @@ impl Engine {
             enabled: true,
             encrypted: false,
             on_demand: false,
+            remotes: None,
         };
         {
             let mut state = self.state_mut();
@@ -921,6 +923,40 @@ impl Engine {
             .collect()
     }
 
+    /// Folder ids routed to one connection: folders with no routing sync to
+    /// every connection; folders with a list sync only to the listed ones.
+    fn sync_folder_ids_for(&self, remote_id: &str) -> Vec<String> {
+        self.folders()
+            .into_iter()
+            .filter(|f| f.enabled && !f.on_demand)
+            .filter(|f| {
+                f.remotes
+                    .as_ref()
+                    .map_or(true, |list| list.iter().any(|r| r == remote_id))
+            })
+            .map(|f| f.id)
+            .collect()
+    }
+
+    /// Choose which connections a folder syncs against (`None` = all).
+    pub fn set_folder_remotes(&self, id: &str, remotes: Option<Vec<String>>) -> Result<()> {
+        {
+            let mut state = self.state_mut();
+            let folder = state
+                .config
+                .folders
+                .iter_mut()
+                .find(|f| f.id == id)
+                .ok_or_else(|| CoreError::Config(format!("unknown folder: {id}")))?;
+            folder.remotes = remotes;
+            self.persist_config(&state)?;
+        }
+        self.inner
+            .dirty
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+        Ok(())
+    }
+
     /// Pull every folder from every P2P peer.
     async fn p2p_pass(&self, folders: &[String]) {
         let peers = self.peers();
@@ -967,7 +1003,8 @@ impl Engine {
             self.p2p_pass(&folders).await;
         }
         for (remote, backend) in self.connected_remotes() {
-            self.s3_pass(&remote, &backend, &folders).await;
+            let routed = self.sync_folder_ids_for(&remote.id);
+            self.s3_pass(&remote, &backend, &routed).await;
         }
         #[cfg(windows)]
         if self.s3_running() {
@@ -1148,6 +1185,7 @@ impl Engine {
             enabled: true,
             encrypted: false,
             on_demand: true,
+            remotes: None,
         };
         {
             let mut state = self.state_mut();
@@ -1858,7 +1896,8 @@ impl Engine {
                     if dirty || *elapsed >= interval {
                         *elapsed = 0;
                         any_pass = true;
-                        engine.s3_pass(&remote, &backend, &folders).await;
+                        let routed = engine.sync_folder_ids_for(&remote.id);
+                        engine.s3_pass(&remote, &backend, &routed).await;
                     }
                 }
                 #[cfg(windows)]

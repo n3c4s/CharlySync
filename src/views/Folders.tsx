@@ -8,6 +8,7 @@ import {
   Lock,
   LockOpen,
   RefreshCw,
+  Server,
   Trash2,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -32,8 +33,44 @@ import { confirmAction } from "../lib/confirm";
 
 export function Folders() {
   const { t } = useTranslation();
-  const { folders, refreshFolders, s3Online } = useStore();
+  const { folders, refreshFolders, s3Online, remotes } = useStore();
   const [mode, setMode] = useState<null | "new" | "link" | "cloud">(null);
+  const [routing, setRouting] = useState<string | null>(null);
+
+  const routingSummary = (list: string[] | null) => {
+    if (list === null) return t("folders.allConnections");
+    if (list.length === 0) return t("folders.noConnections");
+    return remotes
+      .filter((r) => list.includes(r.id))
+      .map((r) => r.name)
+      .join(", ");
+  };
+
+  const toggleFolderRemote = async (
+    folderId: string,
+    current: string[] | null,
+    remoteId: string,
+  ) => {
+    const effective = current === null ? remotes.map((r) => r.id) : [...current];
+    const next = effective.includes(remoteId)
+      ? effective.filter((id) => id !== remoteId)
+      : [...effective, remoteId];
+    try {
+      await api.setFolderRemotes(folderId, next);
+      await refreshFolders();
+    } catch (e) {
+      toast.error(String(e));
+    }
+  };
+
+  const setAllRemotes = async (folderId: string, all: boolean) => {
+    try {
+      await api.setFolderRemotes(folderId, all ? null : []);
+      await refreshFolders();
+    } catch (e) {
+      toast.error(String(e));
+    }
+  };
   const [path, setPath] = useState("");
   const [label, setLabel] = useState("");
   const [linkId, setLinkId] = useState("");
@@ -369,6 +406,14 @@ export function Folders() {
                         : t("folders.neverSynced")}
                     </span>
                     <span>·</span>
+                    {!f.on_demand && (
+                      <>
+                        <span className="flex items-center gap-1">
+                          <Server size={11} /> {routingSummary(f.remotes)}
+                        </span>
+                        <span>·</span>
+                      </>
+                    )}
                     <span className="flex items-center gap-1">
                       {t("common.id")}: <code className="text-slate-600 dark:text-slate-300">{f.id}</code>
                       <CopyButton value={f.id} label="" />
@@ -392,6 +437,13 @@ export function Folders() {
                   ) : (
                     <>
                       <Button
+                        variant={routing === f.id ? "subtle" : "ghost"}
+                        onClick={() => setRouting(routing === f.id ? null : f.id)}
+                        title={t("folders.routeTitle")}
+                      >
+                        <Server size={14} />
+                      </Button>
+                      <Button
                         variant={f.encrypted ? "subtle" : "ghost"}
                         onClick={() => toggleEncrypted(f)}
                         title={f.encrypted ? t("folders.encryptOff") : t("folders.encryptOn")}
@@ -408,6 +460,45 @@ export function Folders() {
                   </Button>
                 </div>
               </div>
+
+              {routing === f.id && !f.on_demand && (
+                <div className="mt-3 border-t border-dashed border-slate-200 pt-3 dark:border-slate-800">
+                  <p className="mb-2 text-xs font-medium text-slate-500 dark:text-slate-400">
+                    {t("folders.routeHint")}
+                  </p>
+                  <div className="flex flex-wrap items-center gap-4">
+                    <label className="flex cursor-pointer items-center gap-2 text-sm text-slate-700 dark:text-slate-200">
+                      <input
+                        type="checkbox"
+                        checked={f.remotes === null}
+                        onChange={(e) => setAllRemotes(f.id, e.target.checked)}
+                        className="h-4 w-4 accent-indigo-500"
+                      />
+                      {t("folders.allConnections")}
+                    </label>
+                    {f.remotes !== null &&
+                      remotes.map((r) => (
+                        <label
+                          key={r.id}
+                          className="flex cursor-pointer items-center gap-2 text-sm text-slate-700 dark:text-slate-200"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={f.remotes?.includes(r.id) ?? false}
+                            onChange={() => toggleFolderRemote(f.id, f.remotes, r.id)}
+                            className="h-4 w-4 accent-indigo-500"
+                          />
+                          {r.name}
+                        </label>
+                      ))}
+                  </div>
+                  {f.remotes !== null && f.remotes.length === 0 && (
+                    <p className="mt-2 text-xs text-amber-600 dark:text-amber-400">
+                      {t("folders.noConnectionsHint")}
+                    </p>
+                  )}
+                </div>
+              )}
             </Card>
           ))}
         </div>

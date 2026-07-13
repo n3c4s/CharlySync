@@ -210,6 +210,7 @@ pub fn run() {
             commands::add_linked_folder,
             commands::remove_folder,
             commands::set_folder_enabled,
+            commands::set_folder_remotes,
             commands::scan_folder,
             commands::scan_all,
             commands::list_peers,

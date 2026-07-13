@@ -61,6 +61,10 @@ pub struct FolderConfig {
     /// placeholders); excluded from the regular scan/sync pipeline.
     #[serde(default)]
     pub on_demand: bool,
+    /// Which storage connections this folder syncs against: `None` = all of
+    /// them, `Some(ids)` = only those (an empty list = P2P/local only).
+    #[serde(default)]
+    pub remotes: Option<Vec<String>>,
 }
 
 fn default_true() -> bool {

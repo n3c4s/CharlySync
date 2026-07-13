@@ -33,6 +33,8 @@ export const api = {
   removeFolder: (id: string) => invoke<void>("remove_folder", { id }),
   setFolderEnabled: (id: string, enabled: boolean) =>
     invoke<void>("set_folder_enabled", { id, enabled }),
+  setFolderRemotes: (id: string, remotes: string[] | null) =>
+    invoke<void>("set_folder_remotes", { id, remotes }),
   scanFolder: (id: string) => invoke("scan_folder", { id }),
   scanAll: () => invoke<void>("scan_all"),
 

@@ -90,6 +90,17 @@ pub fn remove_folder(engine: State<'_, Engine>, id: String) -> Result<(), String
     engine.remove_folder(&id).map_err(err_string)
 }
 
+/// Choose which storage connections a folder syncs against (null = all,
+/// empty list = P2P/local only).
+#[tauri::command]
+pub fn set_folder_remotes(
+    engine: State<'_, Engine>,
+    id: String,
+    remotes: Option<Vec<String>>,
+) -> Result<(), String> {
+    engine.set_folder_remotes(&id, remotes).map_err(err_string)
+}
+
 /// Pause or resume synchronization for a single folder.
 #[tauri::command]
 pub fn set_folder_enabled(

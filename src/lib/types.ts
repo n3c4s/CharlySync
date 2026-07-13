@@ -19,6 +19,8 @@ export interface FolderConfig {
   enabled: boolean;
   encrypted: boolean;
   on_demand: boolean;
+  // Connection ids this folder syncs to; null = all connections.
+  remotes: string[] | null;
 }
 
 // FolderStatus flattens FolderConfig and adds stats.
