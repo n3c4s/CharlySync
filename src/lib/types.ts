@@ -57,6 +57,15 @@ export interface S3Listing {
   files: S3File[];
 }
 
+// A configured storage connection plus live status.
+export interface RemoteStatus {
+  id: string;
+  name: string;
+  storage: S3Config;
+  interval_secs: number;
+  connected: boolean;
+}
+
 export interface SyncStats {
   downloaded: number;
   deleted: number;

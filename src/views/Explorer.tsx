@@ -32,7 +32,18 @@ function entryPath(base: string, name: string) {
 
 export function Explorer() {
   const { t } = useTranslation();
-  const { s3Online } = useStore();
+  const { s3Online, remotes } = useStore();
+
+  const connected = remotes.filter((r) => r.connected);
+  const [remoteId, setRemoteId] = useState<string | null>(null);
+  // Keep the selection valid as connections come and go.
+  useEffect(() => {
+    if (remoteId && !connected.some((r) => r.id === remoteId)) {
+      setRemoteId(connected[0]?.id ?? null);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [remotes]);
+  const activeRemote = remoteId ?? connected[0]?.id ?? null;
 
   const [path, setPath] = useState("");
   const [listing, setListing] = useState<S3Listing | null>(null);
@@ -47,7 +58,7 @@ export function Explorer() {
     setRenaming(null);
     setTrash(null);
     try {
-      const result = await api.s3Browse(target);
+      const result = await api.s3Browse(activeRemote, target);
       setListing(result);
       setPath(target);
     } catch (e) {
@@ -55,7 +66,8 @@ export function Explorer() {
     } finally {
       setLoading(false);
     }
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeRemote]);
 
   const toggleTrash = async () => {
     if (trash !== null) {
@@ -64,7 +76,7 @@ export function Explorer() {
     }
     setBusy("trash");
     try {
-      setTrash(await api.s3ListTrash(path));
+      setTrash(await api.s3ListTrash(activeRemote, path));
     } catch (e) {
       toast.error(String(e));
     } finally {
@@ -76,7 +88,7 @@ export function Explorer() {
     const target = entryPath(path, name);
     setBusy(target);
     try {
-      const versions = await api.s3ListVersions(target);
+      const versions = await api.s3ListVersions(activeRemote, target);
       setHistory({ target, name, versions });
     } catch (e) {
       toast.error(String(e));
@@ -88,7 +100,7 @@ export function Explorer() {
   const restore = async (target: string, versionKey: string) => {
     setBusy(target);
     try {
-      await api.s3Restore(target, versionKey);
+      await api.s3Restore(activeRemote, target, versionKey);
       toast.success(t("explorer.restoreSuccess"));
       setHistory(null);
       await load(path);
@@ -100,10 +112,11 @@ export function Explorer() {
   };
 
   useEffect(() => {
-    if (s3Online) load(path);
-    // Reload the current directory whenever S3 comes online.
+    // Reload when S3 comes online or the selected connection changes
+    // (back to the root: paths differ between connections).
+    if (s3Online) load(activeRemote === remoteId ? "" : path || "");
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [s3Online]);
+  }, [s3Online, activeRemote]);
 
   const enterDir = (dir: string) => load(entryPath(path, dir));
 
@@ -115,7 +128,7 @@ export function Explorer() {
     if (!dest) return;
     setBusy(file.key);
     try {
-      await api.s3Download(file.key, dest);
+      await api.s3Download(activeRemote, file.key, dest);
       toast.success(t("explorer.downloadSuccess", { name: file.name }));
     } catch (e) {
       toast.error(String(e));
@@ -129,7 +142,7 @@ export function Explorer() {
     if (files.length === 0) return;
     setBusy("upload");
     try {
-      await api.s3Upload(path, files);
+      await api.s3Upload(activeRemote, path, files);
       toast.success(t("explorer.uploadSuccess", { count: files.length }));
       await load(path);
     } catch (e) {
@@ -150,7 +163,7 @@ export function Explorer() {
     if (!ok) return;
     setBusy(target);
     try {
-      await api.s3Delete(target, isDir);
+      await api.s3Delete(activeRemote, target, isDir);
       toast.success(t("explorer.deleteSuccess", { name }));
       await load(path);
     } catch (e) {
@@ -168,7 +181,7 @@ export function Explorer() {
     const target = entryPath(path, name);
     setBusy(target);
     try {
-      await api.s3Rename(target, newName, isDir);
+      await api.s3Rename(activeRemote, target, newName, isDir);
       toast.success(t("explorer.renameSuccess", { name: newName }));
       await load(path);
     } catch (e) {
@@ -270,7 +283,26 @@ export function Explorer() {
       <SectionTitle
         title={t("explorer.title")}
         subtitle={t("explorer.subtitle")}
-        action={<Badge tone="green">{t("explorer.connected")}</Badge>}
+        action={
+          connected.length > 1 ? (
+            <select
+              value={activeRemote ?? ""}
+              onChange={(e) => setRemoteId(e.target.value)}
+              className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+              title={t("explorer.remotePicker")}
+            >
+              {connected.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.name}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <Badge tone="green">
+              {connected[0]?.name ?? t("explorer.connected")}
+            </Badge>
+          )
+        }
       />
 
       <Card className="p-4">
@@ -472,7 +504,7 @@ export function Explorer() {
                         const dest = await api.pickSavePath(history.name);
                         if (!dest) return;
                         try {
-                          await api.s3Download(v.key, dest);
+                          await api.s3Download(activeRemote, v.key, dest);
                           toast.success(t("explorer.downloadSuccess", { name: history.name }));
                         } catch (e) {
                           toast.error(String(e));

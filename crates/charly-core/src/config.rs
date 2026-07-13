@@ -105,16 +105,36 @@ pub struct S3Config {
 }
 
 /// Top-level, user-editable configuration persisted as JSON.
+/// One configured storage connection. Several can be active at once, each
+/// with its own polling cadence (e.g. a LAN NAS in real time plus a paid
+/// cloud bucket every few hours).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RemoteConfig {
+    /// Stable identifier (also keys the credential-store secret).
+    pub id: String,
+    /// User-facing name, e.g. "Backblaze" or "QNAP casa".
+    pub name: String,
+    /// Provider + credentials + prefix.
+    pub storage: S3Config,
+    /// Seconds between full sync passes for this remote (0 = 60). Local
+    /// changes always push within ~2s regardless.
+    #[serde(default)]
+    pub interval_secs: u64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct AppConfig {
     #[serde(default)]
     pub folders: Vec<FolderConfig>,
     #[serde(default)]
     pub peers: Vec<PeerConfig>,
+    /// Legacy single-connection config; migrated into `remotes` on load.
     #[serde(default)]
     pub s3: Option<S3Config>,
-    /// Seconds between full sync passes (remote polling). Local changes
-    /// always trigger a pass within ~2s regardless. 0 = default (60).
+    /// Active storage connections.
+    #[serde(default)]
+    pub remotes: Vec<RemoteConfig>,
+    /// Legacy global interval; remotes now carry their own.
     #[serde(default)]
     pub sync_interval_secs: u64,
 }

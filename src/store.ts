@@ -11,7 +11,7 @@ import type {
   EngineEvent,
   FolderStatus,
   PeerConfig,
-  S3Config,
+  RemoteStatus,
   SyncProgress,
 } from "./lib/types";
 
@@ -34,7 +34,7 @@ interface AppState {
   device: DeviceInfo | null;
   folders: FolderStatus[];
   peers: PeerConfig[];
-  s3Config: S3Config | null;
+  remotes: RemoteStatus[];
   p2pOnline: boolean;
   s3Online: boolean;
   syncing: boolean;
@@ -71,7 +71,7 @@ export const useStore = create<AppState>((set, get) => ({
   device: null,
   folders: [],
   peers: [],
-  s3Config: null,
+  remotes: [],
   p2pOnline: false,
   s3Online: false,
   syncing: false,
@@ -109,20 +109,20 @@ export const useStore = create<AppState>((set, get) => ({
   refreshFolders: async () => set({ folders: await api.folderStatuses() }),
   refreshPeers: async () => set({ peers: await api.listPeers() }),
   refreshTransports: async () => {
-    const [p2pOnline, s3Online, s3Config] = await Promise.all([
+    const [p2pOnline, s3Online, remotes] = await Promise.all([
       api.p2pStatus().catch(() => false),
       api.s3Status().catch(() => false),
-      api.getS3Config().catch(() => null),
+      api.listRemotes().catch(() => [] as RemoteStatus[]),
     ]);
     set((s) => ({
       p2pOnline,
       s3Online,
-      // Keep the previous object when nothing changed so views bound to
-      // s3Config (the Settings form) don't reset while the user is typing.
-      s3Config:
-        JSON.stringify(s.s3Config) === JSON.stringify(s3Config)
-          ? s.s3Config
-          : s3Config,
+      // Keep the previous array when nothing changed so views bound to it
+      // don't re-render (or reset forms) every poll.
+      remotes:
+        JSON.stringify(s.remotes) === JSON.stringify(remotes)
+          ? s.remotes
+          : remotes,
     }));
   },
   refreshAll: async () => {

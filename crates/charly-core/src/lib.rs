@@ -23,8 +23,10 @@ pub mod transport_s3;
 pub mod versioning;
 pub mod watcher;
 
-pub use config::{AppConfig, AppPaths, FolderConfig, PeerConfig, S3Config};
-pub use engine::{ConflictEntry, DeviceInfo, Engine, EngineEvent, FolderStatus, SyncStats};
+pub use config::{AppConfig, AppPaths, FolderConfig, PeerConfig, RemoteConfig, S3Config};
+pub use engine::{
+    ConflictEntry, DeviceInfo, Engine, EngineEvent, FolderStatus, RemoteStatus, SyncStats,
+};
 pub use sync_engine::{decide, SyncDecision};
 pub use error::{CoreError, Result};
 pub use identity::{ClusterSecret, DeviceIdentity};

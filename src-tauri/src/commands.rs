@@ -138,26 +138,52 @@ pub async fn sync_now(engine: State<'_, Engine>) -> Result<(), String> {
     engine.sync_once().await.map_err(err_string)
 }
 
-#[tauri::command]
-pub fn get_s3_config(engine: State<'_, Engine>) -> Option<S3Config> {
-    engine.s3_config()
+/// The credential-store entry holding a connection's secret, by remote id.
+pub fn remote_secret_entry(remote_id: &str) -> keyring::Result<keyring::Entry> {
+    keyring::Entry::new(KEYRING_SERVICE, &format!("remote:{remote_id}"))
 }
 
+/// Resolve the stored secret for a connection: the per-remote entry, the
+/// legacy per-access-key entry, or empty for providers that don't need one.
+pub fn stored_secret(remote: &charly_core::RemoteConfig) -> Result<String, String> {
+    if let Ok(secret) = remote_secret_entry(&remote.id).and_then(|e| e.get_password()) {
+        return Ok(secret);
+    }
+    if let Ok(secret) =
+        s3_secret_entry(&remote.storage.access_key_id).and_then(|e| e.get_password())
+    {
+        return Ok(secret);
+    }
+    if remote.storage.provider == "gcs" || remote.storage.provider == "webdav" {
+        return Ok(String::new());
+    }
+    Err(format!(
+        "No stored secret for connection '{}'; edit it and enter the secret again.",
+        remote.name
+    ))
+}
+
+/// Whether any storage connection is online.
 #[tauri::command]
 pub fn s3_status(engine: State<'_, Engine>) -> bool {
     engine.s3_running()
 }
 
-/// Store the S3 configuration plus secret (secret goes to the OS credential
-/// store, never to the config file), then bring the S3 relay online.
-///
-/// An empty secret field means "keep the one already stored for this key" —
-/// it must never overwrite a saved secret with an empty string.
+/// Every configured connection plus its live status.
 #[tauri::command]
-pub async fn set_s3_config(
+pub fn list_remotes(engine: State<'_, Engine>) -> Vec<charly_core::RemoteStatus> {
+    engine.remote_statuses()
+}
+
+/// Create a connection (secret goes to the OS credential store, never to
+/// config) and bring it online.
+#[tauri::command]
+pub async fn add_remote(
     engine: State<'_, Engine>,
+    name: String,
     mut config: S3Config,
-    secret_access_key: String,
+    secret: String,
+    interval_secs: u64,
 ) -> Result<(), String> {
     let engine = engine.inner().clone();
 
@@ -170,78 +196,119 @@ pub async fn set_s3_config(
         .endpoint
         .map(|e| e.trim().to_string())
         .filter(|e| !e.is_empty());
-    let secret_access_key = secret_access_key.trim().to_string();
+    let secret = secret.trim().to_string();
 
-    let entry = s3_secret_entry(&config.access_key_id).map_err(err_string)?;
-    let secret = if secret_access_key.is_empty() {
-        // Google Cloud authenticates via the service-account file, not a
-        // stored secret; every other provider needs one.
-        match entry.get_password() {
-            Ok(stored) => stored,
-            Err(_) if config.provider == "gcs" => String::new(),
-            Err(_) => {
-                return Err(
-                    "No hay un Secret guardado para esta credencial; introdúcelo. / \
-                     No stored secret for this credential; please enter it."
-                        .to_string(),
-                )
-            }
-        }
-    } else {
-        entry.set_password(&secret_access_key).map_err(err_string)?;
-        secret_access_key
-    };
+    if secret.is_empty() && (config.provider == "s3" || config.provider == "azure") {
+        return Err("Este proveedor necesita un secret. / This provider needs a secret.".into());
+    }
 
-    engine.set_s3_config(Some(config)).map_err(err_string)?;
-    engine.configure_s3(&secret).await.map_err(err_string)
+    let remote = engine
+        .add_remote(name, config, interval_secs)
+        .map_err(err_string)?;
+    if !secret.is_empty() {
+        remote_secret_entry(&remote.id)
+            .and_then(|e| e.set_password(&secret))
+            .map_err(err_string)?;
+    }
+    engine.connect_remote(&remote.id, &secret).await.map_err(err_string)
 }
 
-/// Deactivate the S3 relay (keeps the saved configuration).
+/// Bring an existing connection online using its stored secret.
 #[tauri::command]
-pub fn disable_s3(engine: State<'_, Engine>) {
-    engine.disable_s3();
+pub async fn connect_remote(engine: State<'_, Engine>, id: String) -> Result<(), String> {
+    let engine = engine.inner().clone();
+    let remote = engine
+        .remotes()
+        .into_iter()
+        .find(|r| r.id == id)
+        .ok_or_else(|| "unknown connection".to_string())?;
+    let secret = stored_secret(&remote)?;
+    engine.connect_remote(&id, &secret).await.map_err(err_string)
+}
+
+/// Take a connection offline (keeps its configuration and secret).
+#[tauri::command]
+pub fn disconnect_remote(engine: State<'_, Engine>, id: String) {
+    engine.disconnect_remote(&id);
+}
+
+/// Delete a connection and its stored secret.
+#[tauri::command]
+pub fn remove_remote(engine: State<'_, Engine>, id: String) -> Result<(), String> {
+    if let Ok(entry) = remote_secret_entry(&id) {
+        let _ = entry.delete_credential();
+    }
+    engine.remove_remote(&id).map_err(err_string)
+}
+
+/// Change one connection's full-pass interval.
+#[tauri::command]
+pub fn set_remote_interval(
+    engine: State<'_, Engine>,
+    id: String,
+    secs: u64,
+) -> Result<(), String> {
+    engine
+        .set_remote_interval(&id, secs.clamp(30, 24 * 3600))
+        .map_err(err_string)
 }
 
 /// Browse one directory level of the bucket's synced contents.
 /// `path` is relative to the content root; empty string = top level.
 #[tauri::command]
-pub async fn s3_browse(engine: State<'_, Engine>, path: String) -> Result<S3Listing, String> {
+pub async fn s3_browse(
+    engine: State<'_, Engine>,
+    remote: Option<String>,
+    path: String,
+) -> Result<S3Listing, String> {
     let engine = engine.inner().clone();
-    engine.s3_browse(&path).await.map_err(err_string)
+    engine.s3_browse(remote.as_deref(), &path).await.map_err(err_string)
 }
 
 /// Download a single bucket object (by full key) to a local file path.
 #[tauri::command]
 pub async fn s3_download(
     engine: State<'_, Engine>,
+    remote: Option<String>,
     key: String,
     dest: String,
 ) -> Result<(), String> {
     let engine = engine.inner().clone();
-    engine.s3_download(&key, dest.into()).await.map_err(err_string)
+    engine
+        .s3_download(remote.as_deref(), &key, dest.into())
+        .await
+        .map_err(err_string)
 }
 
 /// Upload local files into an explorer directory.
 #[tauri::command]
 pub async fn s3_upload(
     engine: State<'_, Engine>,
+    remote: Option<String>,
     dest: String,
     sources: Vec<String>,
 ) -> Result<(), String> {
     let engine = engine.inner().clone();
     let sources = sources.into_iter().map(Into::into).collect();
-    engine.s3_upload_files(&dest, sources).await.map_err(err_string)
+    engine
+        .s3_upload_files(remote.as_deref(), &dest, sources)
+        .await
+        .map_err(err_string)
 }
 
 /// Delete a file or directory shown in the explorer.
 #[tauri::command]
 pub async fn s3_delete(
     engine: State<'_, Engine>,
+    remote: Option<String>,
     path: String,
     is_dir: bool,
 ) -> Result<(), String> {
     let engine = engine.inner().clone();
-    engine.s3_delete_entry(&path, is_dir).await.map_err(err_string)
+    engine
+        .s3_delete_entry(remote.as_deref(), &path, is_dir)
+        .await
+        .map_err(err_string)
 }
 
 /// Create the "Blackpixel Cloud" folder: Windows Explorer placeholders that
@@ -284,18 +351,6 @@ pub async fn free_space(engine: State<'_, Engine>, id: String) -> Result<u64, St
     }
 }
 
-/// Seconds between full sync passes.
-#[tauri::command]
-pub fn get_sync_interval(engine: State<'_, Engine>) -> u64 {
-    engine.sync_interval()
-}
-
-/// Set the full-pass interval (cost control against paid providers).
-#[tauri::command]
-pub fn set_sync_interval(engine: State<'_, Engine>, secs: u64) -> Result<(), String> {
-    engine.set_sync_interval(secs.clamp(30, 24 * 3600)).map_err(err_string)
-}
-
 /// Whether an E2E master key is currently loaded.
 #[tauri::command]
 pub fn e2e_status(engine: State<'_, Engine>) -> bool {
@@ -332,44 +387,57 @@ pub fn set_folder_encrypted(
 #[tauri::command]
 pub async fn s3_list_versions(
     engine: State<'_, Engine>,
+    remote: Option<String>,
     path: String,
 ) -> Result<Vec<charly_core::S3File>, String> {
     let engine = engine.inner().clone();
-    engine.s3_list_versions(&path).await.map_err(err_string)
+    engine
+        .s3_list_versions(remote.as_deref(), &path)
+        .await
+        .map_err(err_string)
 }
 
 /// Deleted files (restorable from history) in an explorer directory.
 #[tauri::command]
 pub async fn s3_list_trash(
     engine: State<'_, Engine>,
+    remote: Option<String>,
     dir: String,
 ) -> Result<Vec<charly_core::S3File>, String> {
     let engine = engine.inner().clone();
-    engine.s3_list_trash(&dir).await.map_err(err_string)
+    engine
+        .s3_list_trash(remote.as_deref(), &dir)
+        .await
+        .map_err(err_string)
 }
 
 /// Restore a stored version over the live object.
 #[tauri::command]
 pub async fn s3_restore(
     engine: State<'_, Engine>,
+    remote: Option<String>,
     path: String,
     version_key: String,
 ) -> Result<(), String> {
     let engine = engine.inner().clone();
-    engine.s3_restore(&path, &version_key).await.map_err(err_string)
+    engine
+        .s3_restore(remote.as_deref(), &path, &version_key)
+        .await
+        .map_err(err_string)
 }
 
 /// Rename a file or directory shown in the explorer.
 #[tauri::command]
 pub async fn s3_rename(
     engine: State<'_, Engine>,
+    remote: Option<String>,
     path: String,
     new_name: String,
     is_dir: bool,
 ) -> Result<(), String> {
     let engine = engine.inner().clone();
     engine
-        .s3_rename_entry(&path, &new_name, is_dir)
+        .s3_rename_entry(remote.as_deref(), &path, &new_name, is_dir)
         .await
         .map_err(err_string)
 }

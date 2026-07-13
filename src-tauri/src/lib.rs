@@ -167,28 +167,22 @@ pub fn run() {
                     return;
                 }
                 // Bring the S3 relay online if it was configured previously.
-                if let Some(cfg) = p2p_engine.s3_config() {
-                    let secret = commands::s3_secret_entry(&cfg.access_key_id)
-                        .and_then(|entry| entry.get_password())
-                        .ok();
-                    // GCS authenticates via its service-account file; other
-                    // providers require the stored secret.
-                    let secret = match secret {
-                        Some(s) => Some(s),
-                        None if cfg.provider == "gcs" => Some(String::new()),
-                        None => None,
-                    };
-                    if let Some(secret) = secret {
-                        if let Err(e) = p2p_engine.configure_s3(&secret).await {
-                            tracing::warn!("s3 auto-configure failed: {e}");
+                // Bring every configured storage connection online.
+                for remote in p2p_engine.remotes() {
+                    match commands::stored_secret(&remote) {
+                        Ok(secret) => {
+                            if let Err(e) = p2p_engine.connect_remote(&remote.id, &secret).await {
+                                tracing::warn!("connection '{}' failed: {e}", remote.name);
+                            }
                         }
+                        Err(e) => tracing::warn!("{e}"),
                     }
                 }
 
                 // Begin periodic synchronization. Local changes trigger a
-                // pass within ~2s via the dirty flag; the full remote poll
-                // interval is user-configurable (cost control).
-                p2p_engine.start_sync_loop(p2p_engine.sync_interval());
+                // pass within ~2s via the dirty flag; each connection polls
+                // on its own interval (cost control).
+                p2p_engine.start_sync_loop();
             });
 
             app.manage(engine);
@@ -223,10 +217,13 @@ pub fn run() {
             commands::remove_peer,
             commands::p2p_status,
             commands::sync_now,
-            commands::get_s3_config,
             commands::s3_status,
-            commands::set_s3_config,
-            commands::disable_s3,
+            commands::list_remotes,
+            commands::add_remote,
+            commands::connect_remote,
+            commands::disconnect_remote,
+            commands::remove_remote,
+            commands::set_remote_interval,
             commands::s3_browse,
             commands::s3_download,
             commands::s3_upload,
@@ -236,8 +233,6 @@ pub fn run() {
             commands::s3_list_trash,
             commands::s3_restore,
             commands::create_cloud_folder,
-            commands::get_sync_interval,
-            commands::set_sync_interval,
             commands::free_space,
             commands::e2e_status,
             commands::set_e2e_key,

@@ -8,6 +8,7 @@ import type {
   FolderConfig,
   FolderStatus,
   PeerConfig,
+  RemoteStatus,
   S3Config,
   S3File,
   S3Listing,
@@ -44,29 +45,39 @@ export const api = {
   // Transports
   p2pStatus: () => invoke<boolean>("p2p_status"),
   syncNow: () => invoke<void>("sync_now"),
-  getS3Config: () => invoke<S3Config | null>("get_s3_config"),
   s3Status: () => invoke<boolean>("s3_status"),
-  setS3Config: (config: S3Config, secretAccessKey: string) =>
-    invoke<void>("set_s3_config", { config, secretAccessKey }),
-  disableS3: () => invoke<void>("disable_s3"),
-  s3Browse: (path: string) => invoke<S3Listing>("s3_browse", { path }),
-  s3Download: (key: string, dest: string) =>
-    invoke<void>("s3_download", { key, dest }),
-  s3Upload: (dest: string, sources: string[]) =>
-    invoke<void>("s3_upload", { dest, sources }),
-  s3Delete: (path: string, isDir: boolean) =>
-    invoke<void>("s3_delete", { path, isDir }),
-  s3Rename: (path: string, newName: string, isDir: boolean) =>
-    invoke<void>("s3_rename", { path, newName, isDir }),
-  s3ListVersions: (path: string) =>
-    invoke<S3File[]>("s3_list_versions", { path }),
-  s3ListTrash: (dir: string) => invoke<S3File[]>("s3_list_trash", { dir }),
-  s3Restore: (path: string, versionKey: string) =>
-    invoke<void>("s3_restore", { path, versionKey }),
 
-  getSyncInterval: () => invoke<number>("get_sync_interval"),
-  setSyncInterval: (secs: number) =>
-    invoke<void>("set_sync_interval", { secs }),
+  // Storage connections
+  listRemotes: () => invoke<RemoteStatus[]>("list_remotes"),
+  addRemote: (
+    name: string,
+    config: S3Config,
+    secret: string,
+    intervalSecs: number,
+  ) => invoke<void>("add_remote", { name, config, secret, intervalSecs }),
+  connectRemote: (id: string) => invoke<void>("connect_remote", { id }),
+  disconnectRemote: (id: string) => invoke<void>("disconnect_remote", { id }),
+  removeRemote: (id: string) => invoke<void>("remove_remote", { id }),
+  setRemoteInterval: (id: string, secs: number) =>
+    invoke<void>("set_remote_interval", { id, secs }),
+
+  // Explorer (remote = connection id, or null for the first online one)
+  s3Browse: (remote: string | null, path: string) =>
+    invoke<S3Listing>("s3_browse", { remote, path }),
+  s3Download: (remote: string | null, key: string, dest: string) =>
+    invoke<void>("s3_download", { remote, key, dest }),
+  s3Upload: (remote: string | null, dest: string, sources: string[]) =>
+    invoke<void>("s3_upload", { remote, dest, sources }),
+  s3Delete: (remote: string | null, path: string, isDir: boolean) =>
+    invoke<void>("s3_delete", { remote, path, isDir }),
+  s3Rename: (remote: string | null, path: string, newName: string, isDir: boolean) =>
+    invoke<void>("s3_rename", { remote, path, newName, isDir }),
+  s3ListVersions: (remote: string | null, path: string) =>
+    invoke<S3File[]>("s3_list_versions", { remote, path }),
+  s3ListTrash: (remote: string | null, dir: string) =>
+    invoke<S3File[]>("s3_list_trash", { remote, dir }),
+  s3Restore: (remote: string | null, path: string, versionKey: string) =>
+    invoke<void>("s3_restore", { remote, path, versionKey }),
 
   // End-to-end encryption
   e2eStatus: () => invoke<boolean>("e2e_status"),

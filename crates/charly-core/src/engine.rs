@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex, RwLock};
 use serde::{Deserialize, Serialize};
 use tokio::sync::broadcast;
 
-use crate::config::{AppConfig, AppPaths, FolderConfig, PeerConfig, S3Config};
+use crate::config::{AppConfig, AppPaths, FolderConfig, PeerConfig, RemoteConfig, S3Config};
 use crate::error::{CoreError, Result};
 use crate::identity::DeviceIdentity;
 use crate::index::{resolve_path, FolderStats, IndexDb, IndexedFile, ReconcileSummary};
@@ -37,7 +37,8 @@ struct EngineInner {
     state: RwLock<EngineState>,
     watch: Mutex<Option<WatchHandle>>,
     p2p: Mutex<Option<P2pNode>>,
-    s3: Mutex<Option<Arc<S3Backend>>>,
+    /// Connected storage backends, by remote id.
+    backends: Mutex<std::collections::HashMap<String, Arc<S3Backend>>>,
     sync_task: Mutex<Option<tokio::task::JoinHandle<()>>>,
     /// Set when local changes are detected; the sync loop reacts within
     /// seconds instead of waiting for the next full interval.
@@ -45,9 +46,10 @@ struct EngineInner {
     /// E2E master passphrase, held only in memory (persisted by the shell in
     /// the OS credential store, never in config).
     e2e: Mutex<Option<String>>,
-    /// Folders whose last content push completed without errors; combined
-    /// with an unchanged manifest this lets a pass skip all remote calls.
-    clean_push: Mutex<std::collections::HashSet<String>>,
+    /// (remote id, folder id) pairs whose last content push completed
+    /// without errors; combined with an unchanged manifest this lets a pass
+    /// skip all remote calls.
+    clean_push: Mutex<std::collections::HashSet<(String, String)>>,
     /// Active files-on-demand mounts, by folder id.
     #[cfg(windows)]
     mounts: Mutex<std::collections::HashMap<String, crate::cloud_files::OnDemandMount>>,
@@ -79,6 +81,14 @@ pub struct FolderStatus {
     pub stats: FolderStats,
     /// When this folder last completed a sync pass (ms), if it has this run.
     pub last_synced_ms: Option<i64>,
+}
+
+/// A storage connection plus live connectivity, for the UI.
+#[derive(Debug, Clone, Serialize)]
+pub struct RemoteStatus {
+    #[serde(flatten)]
+    pub config: RemoteConfig,
+    pub connected: bool,
 }
 
 /// A conflict copy and the original file it relates to.
@@ -234,7 +244,31 @@ impl Engine {
 
         let default_name = default_device_name();
         let identity = DeviceIdentity::load_or_create(paths.identity_file(), default_name)?;
-        let config = AppConfig::load_or_default(paths.config_file())?;
+        let mut config = AppConfig::load_or_default(paths.config_file())?;
+        // Migrate the legacy single S3 connection into the remotes list.
+        if config.remotes.is_empty() {
+            if let Some(s3) = config.s3.take() {
+                let name = if s3.bucket.is_empty() {
+                    s3.provider.clone()
+                } else {
+                    s3.bucket.clone()
+                };
+                let remote = crate::config::RemoteConfig {
+                    id: random_id(),
+                    name,
+                    storage: s3,
+                    interval_secs: config.sync_interval_secs,
+                };
+                // Carry the uploaded-state cache over so the first pass
+                // doesn't re-verify every object.
+                let _ = std::fs::rename(
+                    paths.data_dir.join("s3-uploaded.json"),
+                    paths.data_dir.join(format!("uploaded-{}.json", remote.id)),
+                );
+                config.remotes.push(remote);
+                config.save(paths.config_file())?;
+            }
+        }
         let index = IndexDb::open(paths.index_db())?;
         let (events, _) = broadcast::channel(EVENT_CHANNEL_CAP);
 
@@ -246,7 +280,7 @@ impl Engine {
                 state: RwLock::new(EngineState { identity, config }),
                 watch: Mutex::new(None),
                 p2p: Mutex::new(None),
-                s3: Mutex::new(None),
+                backends: Mutex::new(std::collections::HashMap::new()),
                 sync_task: Mutex::new(None),
                 dirty: std::sync::atomic::AtomicBool::new(false),
                 e2e: Mutex::new(None),
@@ -851,23 +885,6 @@ impl Engine {
         }
     }
 
-    /// Seconds between full sync passes (60 when unset).
-    pub fn sync_interval(&self) -> u64 {
-        let v = self.state().config.sync_interval_secs;
-        if v == 0 { 60 } else { v }
-    }
-
-    /// Persist a new full-pass interval and restart the loop with it.
-    pub fn set_sync_interval(&self, secs: u64) -> Result<()> {
-        {
-            let mut state = self.state_mut();
-            state.config.sync_interval_secs = secs;
-            self.persist_config(&state)?;
-        }
-        self.start_sync_loop(self.sync_interval());
-        Ok(())
-    }
-
     /// Record that a folder completed a sync pass just now.
     fn mark_synced(&self, folder_id: &str) {
         self.inner
@@ -895,84 +912,177 @@ impl Engine {
         });
     }
 
-    /// Run a full synchronization pass: pull from every P2P peer, then sync via
-    /// the S3 relay if configured.
-    pub async fn sync_once(&self) -> Result<()> {
-        let folders: Vec<String> = self
-            .folders()
+    /// Folder ids that participate in synchronization.
+    fn sync_folder_ids(&self) -> Vec<String> {
+        self.folders()
             .into_iter()
             .filter(|f| f.enabled && !f.on_demand)
             .map(|f| f.id)
-            .collect();
+            .collect()
+    }
 
-        if self.p2p_running() {
-            let peers = self.peers();
-            for peer in &peers {
-                for folder_id in &folders {
-                    match self.pull_folder_from_peer(&peer.node_id, folder_id).await {
-                        Ok(stats) => {
-                            self.emit_sync_result(&peer.node_id, folder_id, stats);
-                            self.mark_synced(folder_id);
-                        }
-                        Err(e) => tracing::warn!("sync from {} failed: {e}", peer.label),
+    /// Pull every folder from every P2P peer.
+    async fn p2p_pass(&self, folders: &[String]) {
+        let peers = self.peers();
+        for peer in &peers {
+            for folder_id in folders {
+                match self.pull_folder_from_peer(&peer.node_id, folder_id).await {
+                    Ok(stats) => {
+                        self.emit_sync_result(&peer.node_id, folder_id, stats);
+                        self.mark_synced(folder_id);
                     }
+                    Err(e) => tracing::warn!("sync from {} failed: {e}", peer.label),
                 }
             }
         }
+    }
 
-        if self.s3_running() {
-            for folder_id in &folders {
-                match self.s3_sync_folder(folder_id).await {
-                    Ok(_) => self.mark_synced(folder_id),
-                    Err(e) => {
-                        tracing::warn!("s3 sync of {folder_id} failed: {e}");
-                        let label = self
-                            .folders()
-                            .into_iter()
-                            .find(|f| f.id == *folder_id)
-                            .map(|f| f.label)
-                            .unwrap_or_else(|| folder_id.clone());
-                        self.emit(EngineEvent::Log {
-                            level: "error".into(),
-                            message: format!("S3 sync of '{label}' failed: {e}"),
-                        });
-                    }
+    /// Push + pull every folder against one storage connection.
+    async fn s3_pass(&self, remote: &RemoteConfig, backend: &Arc<S3Backend>, folders: &[String]) {
+        for folder_id in folders {
+            match self.s3_sync_folder(&remote.id, backend, folder_id).await {
+                Ok(_) => self.mark_synced(folder_id),
+                Err(e) => {
+                    tracing::warn!("sync of {folder_id} against {} failed: {e}", remote.name);
+                    let label = self
+                        .folders()
+                        .into_iter()
+                        .find(|f| f.id == *folder_id)
+                        .map(|f| f.label)
+                        .unwrap_or_else(|| folder_id.clone());
+                    self.emit(EngineEvent::Log {
+                        level: "error".into(),
+                        message: format!("Sync of '{label}' with '{}' failed: {e}", remote.name),
+                    });
                 }
             }
-            #[cfg(windows)]
+        }
+    }
+
+    /// Run a full synchronization pass: P2P peers plus every connected
+    /// storage connection.
+    pub async fn sync_once(&self) -> Result<()> {
+        let folders = self.sync_folder_ids();
+        if self.p2p_running() {
+            self.p2p_pass(&folders).await;
+        }
+        for (remote, backend) in self.connected_remotes() {
+            self.s3_pass(&remote, &backend, &folders).await;
+        }
+        #[cfg(windows)]
+        if self.s3_running() {
             self.refresh_on_demand().await;
         }
-
         Ok(())
     }
 
-    // ---- S3 relay -----------------------------------------------------------
+    // ---- Storage connections -------------------------------------------------
 
-    /// The persisted S3 configuration (without the secret key).
-    pub fn s3_config(&self) -> Option<S3Config> {
-        self.state().config.s3.clone()
+    /// All configured storage connections (without secrets).
+    pub fn remotes(&self) -> Vec<RemoteConfig> {
+        self.state().config.remotes.clone()
     }
 
-    /// Persist (or clear) the S3 configuration.
-    pub fn set_s3_config(&self, cfg: Option<S3Config>) -> Result<()> {
+    /// Connections plus whether each is currently online.
+    pub fn remote_statuses(&self) -> Vec<RemoteStatus> {
+        let remotes = self.remotes();
+        let backends = self.inner.backends.lock().unwrap();
+        remotes
+            .into_iter()
+            .map(|config| RemoteStatus {
+                connected: backends.contains_key(&config.id),
+                config,
+            })
+            .collect()
+    }
+
+    /// Persist a new storage connection (secret handled by the shell).
+    pub fn add_remote(
+        &self,
+        name: String,
+        storage: S3Config,
+        interval_secs: u64,
+    ) -> Result<RemoteConfig> {
+        let remote = RemoteConfig {
+            id: random_id(),
+            name: if name.trim().is_empty() {
+                storage.bucket.clone()
+            } else {
+                name.trim().to_string()
+            },
+            storage,
+            interval_secs,
+        };
+        {
+            let mut state = self.state_mut();
+            state.config.remotes.push(remote.clone());
+            self.persist_config(&state)?;
+        }
+        Ok(remote)
+    }
+
+    /// Remove a connection (disconnecting it first).
+    pub fn remove_remote(&self, id: &str) -> Result<()> {
+        self.disconnect_remote(id);
         let mut state = self.state_mut();
-        state.config.s3 = cfg;
+        state.config.remotes.retain(|r| r.id != id);
         self.persist_config(&state)
     }
 
-    /// Whether the S3 backend is currently active.
-    pub fn s3_running(&self) -> bool {
-        self.inner.s3.lock().unwrap().is_some()
+    /// Change how often one connection runs a full pass.
+    pub fn set_remote_interval(&self, id: &str, secs: u64) -> Result<()> {
+        let mut state = self.state_mut();
+        let remote = state
+            .config
+            .remotes
+            .iter_mut()
+            .find(|r| r.id == id)
+            .ok_or_else(|| CoreError::Config(format!("unknown connection: {id}")))?;
+        remote.interval_secs = secs;
+        self.persist_config(&state)
     }
 
-    /// Build and activate the S3 backend using the stored config plus the
-    /// provided secret access key. Verifies connectivity before activating.
-    pub async fn configure_s3(&self, secret_access_key: &str) -> Result<()> {
-        let cfg = self
-            .s3_config()
-            .ok_or_else(|| CoreError::Config("no S3 configuration set".into()))?;
-        let cache_path = self.inner.paths.data_dir.join("s3-uploaded.json");
-        let backend = Arc::new(S3Backend::new(&cfg, secret_access_key, Some(cache_path))?);
+    /// Whether any storage connection is online.
+    pub fn s3_running(&self) -> bool {
+        !self.inner.backends.lock().unwrap().is_empty()
+    }
+
+    /// Every online connection, in configuration order.
+    fn connected_remotes(&self) -> Vec<(RemoteConfig, Arc<S3Backend>)> {
+        let remotes = self.remotes();
+        let backends = self.inner.backends.lock().unwrap();
+        remotes
+            .into_iter()
+            .filter_map(|r| backends.get(&r.id).map(|b| (r, b.clone())))
+            .collect()
+    }
+
+    /// Resolve a backend: a specific connection by id, or the first online
+    /// one (configuration order) when unspecified.
+    fn backend_for(&self, remote: Option<&str>) -> Result<Arc<S3Backend>> {
+        let remotes = self.remotes();
+        let backends = self.inner.backends.lock().unwrap();
+        match remote {
+            Some(id) => backends
+                .get(id)
+                .cloned()
+                .ok_or_else(|| CoreError::Config("that connection is not online".into())),
+            None => remotes
+                .iter()
+                .find_map(|r| backends.get(&r.id).cloned())
+                .ok_or_else(|| CoreError::Config("no storage connection is online".into())),
+        }
+    }
+
+    /// Build, verify and activate one connection with its secret.
+    pub async fn connect_remote(&self, id: &str, secret: &str) -> Result<()> {
+        let remote = self
+            .remotes()
+            .into_iter()
+            .find(|r| r.id == id)
+            .ok_or_else(|| CoreError::Config(format!("unknown connection: {id}")))?;
+        let cache_path = self.inner.paths.data_dir.join(format!("uploaded-{id}.json"));
+        let backend = Arc::new(S3Backend::new(&remote.storage, secret, Some(cache_path))?);
         // Run the connectivity check in its own task: object_store can panic
         // on malformed configuration, and a panic here would otherwise kill
         // the Tauri command without a reply, leaving the UI stuck forever.
@@ -982,23 +1092,31 @@ impl Engine {
         };
         check
             .await
-            .map_err(|e| CoreError::Other(anyhow::anyhow!("s3 check failed: {e}")))??;
-        *self.inner.s3.lock().unwrap() = Some(backend);
+            .map_err(|e| CoreError::Other(anyhow::anyhow!("connection check failed: {e}")))??;
+        self.inner
+            .backends
+            .lock()
+            .unwrap()
+            .insert(id.to_string(), backend);
         self.emit(EngineEvent::Log {
             level: "info".into(),
-            message: format!("S3 relay online: bucket {}", cfg.bucket),
+            message: format!("Connection '{}' online", remote.name),
         });
+        self.inner
+            .dirty
+            .store(true, std::sync::atomic::Ordering::Relaxed);
         #[cfg(windows)]
         self.mount_all_on_demand().await;
         Ok(())
     }
 
-    /// Deactivate the S3 backend (and any files-on-demand mounts, which
-    /// cannot hydrate without it).
-    pub fn disable_s3(&self) {
-        *self.inner.s3.lock().unwrap() = None;
+    /// Take one connection offline (keeps its configuration).
+    pub fn disconnect_remote(&self, id: &str) {
+        self.inner.backends.lock().unwrap().remove(id);
         #[cfg(windows)]
-        self.inner.mounts.lock().unwrap().clear();
+        if self.inner.backends.lock().unwrap().is_empty() {
+            self.inner.mounts.lock().unwrap().clear();
+        }
     }
 
     /// Create the "Blackpixel Cloud" folder: a files-on-demand mirror of the
@@ -1009,9 +1127,7 @@ impl Engine {
         &self,
         local_path: std::path::PathBuf,
     ) -> Result<FolderConfig> {
-        if self.s3_backend().is_none() {
-            return Err(CoreError::Config("S3 relay is not connected".into()));
-        }
+        self.backend_for(None)?;
         if self.folders().iter().any(|f| f.on_demand) {
             return Err(CoreError::Config("the cloud folder already exists".into()));
         }
@@ -1047,9 +1163,7 @@ impl Engine {
     /// On-demand folders mirror the whole bucket (content root "").
     #[cfg(windows)]
     fn mount_on_demand(&self, folder: &FolderConfig) -> Result<()> {
-        let backend = self
-            .s3_backend()
-            .ok_or_else(|| CoreError::Config("S3 relay is not connected".into()))?;
+        let backend = self.backend_for(None)?;
         let mount = crate::cloud_files::mount(
             backend,
             "",
@@ -1085,7 +1199,7 @@ impl Engine {
     /// bucket listing (new remote files appear, vanished placeholders go).
     #[cfg(windows)]
     pub async fn refresh_on_demand(&self) {
-        let Some(backend) = self.s3_backend() else { return };
+        let Ok(backend) = self.backend_for(None) else { return };
         let targets: Vec<(String, std::path::PathBuf)> = self
             .folders()
             .into_iter()
@@ -1115,21 +1229,17 @@ impl Engine {
         crate::cloud_files::free_space(&folder.path)
     }
 
-    /// Browse one directory level of the bucket's content tree (the in-app
-    /// S3 explorer). `path` is relative to `folders/`; empty = top level.
-    pub async fn s3_browse(&self, path: &str) -> Result<S3Listing> {
-        let backend = self
-            .s3_backend()
-            .ok_or_else(|| CoreError::Config("S3 relay is not connected".into()))?;
+    /// Browse one directory level of a connection's content tree (the in-app
+    /// explorer). `path` is relative to `folders/`; empty = top level.
+    pub async fn s3_browse(&self, remote: Option<&str>, path: &str) -> Result<S3Listing> {
+        let backend = self.backend_for(remote)?;
         backend.list_dir(path).await
     }
 
-    /// Download a single object from the bucket to a local path chosen by
-    /// the user (from the in-app S3 explorer).
-    pub async fn s3_download(&self, key: &str, dest: PathBuf) -> Result<()> {
-        let backend = self
-            .s3_backend()
-            .ok_or_else(|| CoreError::Config("S3 relay is not connected".into()))?;
+    /// Download a single object from a connection to a local path chosen by
+    /// the user (from the in-app explorer).
+    pub async fn s3_download(&self, remote: Option<&str>, key: &str, dest: PathBuf) -> Result<()> {
+        let backend = self.backend_for(remote)?;
 
         // Objects that belong to an E2E folder decrypt on the way out.
         let dec_key = match backend
@@ -1184,18 +1294,23 @@ impl Engine {
         Some((folder.id, p))
     }
 
-    /// After a local explorer operation: re-index the folder and push the
-    /// change to the bucket right away so the explorer reflects it.
+    /// After a local explorer operation: re-index the folder and flag the
+    /// sync loop so the change pushes to every connection within seconds.
     async fn propagate_local_change(&self, folder_id: &str) -> Result<()> {
         self.reconcile_folder(folder_id)?;
-        if let Err(e) = self.s3_sync_folder(folder_id).await {
-            tracing::warn!("s3 sync after explorer op failed: {e}");
-        }
+        self.inner
+            .dirty
+            .store(true, std::sync::atomic::Ordering::Relaxed);
         Ok(())
     }
 
     /// Upload local files into an explorer directory.
-    pub async fn s3_upload_files(&self, dest_dir: &str, sources: Vec<PathBuf>) -> Result<()> {
+    pub async fn s3_upload_files(
+        &self,
+        remote: Option<&str>,
+        dest_dir: &str,
+        sources: Vec<PathBuf>,
+    ) -> Result<()> {
         if let Some((folder_id, local_dir)) = self.explorer_to_local(dest_dir) {
             tokio::fs::create_dir_all(&local_dir).await?;
             for src in &sources {
@@ -1207,9 +1322,7 @@ impl Engine {
             return self.propagate_local_change(&folder_id).await;
         }
 
-        let backend = self
-            .s3_backend()
-            .ok_or_else(|| CoreError::Config("S3 relay is not connected".into()))?;
+        let backend = self.backend_for(remote)?;
         for src in &sources {
             let name = src
                 .file_name()
@@ -1222,7 +1335,12 @@ impl Engine {
     }
 
     /// Delete a file or directory shown in the explorer.
-    pub async fn s3_delete_entry(&self, path: &str, is_dir: bool) -> Result<()> {
+    pub async fn s3_delete_entry(
+        &self,
+        remote: Option<&str>,
+        path: &str,
+        is_dir: bool,
+    ) -> Result<()> {
         let path = path.trim_matches('/');
         if let Some((folder_id, local)) = self.explorer_to_local(path) {
             if !path.contains('/') {
@@ -1240,9 +1358,7 @@ impl Engine {
             return self.propagate_local_change(&folder_id).await;
         }
 
-        let backend = self
-            .s3_backend()
-            .ok_or_else(|| CoreError::Config("S3 relay is not connected".into()))?;
+        let backend = self.backend_for(remote)?;
         // Everything deleted from the explorer is parked in the version
         // history first, so it can be restored from the trash view.
         if is_dir {
@@ -1261,18 +1377,14 @@ impl Engine {
     }
 
     /// Stored versions of a file (newest first).
-    pub async fn s3_list_versions(&self, path: &str) -> Result<Vec<S3File>> {
-        let backend = self
-            .s3_backend()
-            .ok_or_else(|| CoreError::Config("S3 relay is not connected".into()))?;
+    pub async fn s3_list_versions(&self, remote: Option<&str>, path: &str) -> Result<Vec<S3File>> {
+        let backend = self.backend_for(remote)?;
         backend.list_versions(path.trim_matches('/')).await
     }
 
     /// Deleted files (with history) in an explorer directory.
-    pub async fn s3_list_trash(&self, dir: &str) -> Result<Vec<S3File>> {
-        let backend = self
-            .s3_backend()
-            .ok_or_else(|| CoreError::Config("S3 relay is not connected".into()))?;
+    pub async fn s3_list_trash(&self, remote: Option<&str>, dir: &str) -> Result<Vec<S3File>> {
+        let backend = self.backend_for(remote)?;
         backend.list_deleted(dir.trim_matches('/')).await
     }
 
@@ -1280,11 +1392,14 @@ impl Engine {
     /// content (if any) is snapshotted first, so a restore is itself
     /// undoable. For paths inside synced folders the restored content is
     /// also written to the local file so sync agrees with the bucket.
-    pub async fn s3_restore(&self, path: &str, version_key: &str) -> Result<()> {
+    pub async fn s3_restore(
+        &self,
+        remote: Option<&str>,
+        path: &str,
+        version_key: &str,
+    ) -> Result<()> {
         let path = path.trim_matches('/');
-        let backend = self
-            .s3_backend()
-            .ok_or_else(|| CoreError::Config("S3 relay is not connected".into()))?;
+        let backend = self.backend_for(remote)?;
         backend.snapshot_version(path, now_ms()).await?;
         backend.restore_version(path, version_key).await?;
 
@@ -1302,7 +1417,13 @@ impl Engine {
     }
 
     /// Rename a file or directory shown in the explorer (same directory).
-    pub async fn s3_rename_entry(&self, path: &str, new_name: &str, is_dir: bool) -> Result<()> {
+    pub async fn s3_rename_entry(
+        &self,
+        remote: Option<&str>,
+        path: &str,
+        new_name: &str,
+        is_dir: bool,
+    ) -> Result<()> {
         let path = path.trim_matches('/');
         let new_name = new_name.trim();
         if new_name.is_empty() || new_name.contains('/') || new_name.contains('\\') {
@@ -1326,9 +1447,7 @@ impl Engine {
             return self.propagate_local_change(&folder_id).await;
         }
 
-        let backend = self
-            .s3_backend()
-            .ok_or_else(|| CoreError::Config("S3 relay is not connected".into()))?;
+        let backend = self.backend_for(remote)?;
         let new_path = match path.rsplit_once('/') {
             Some((parent, _)) => format!("{parent}/{new_name}"),
             None => new_name.to_string(),
@@ -1353,17 +1472,14 @@ impl Engine {
         Ok(())
     }
 
-    fn s3_backend(&self) -> Option<Arc<S3Backend>> {
-        self.inner.s3.lock().unwrap().clone()
-    }
-
     /// Push this device's manifest + blobs, then pull other devices' changes,
-    /// for a single folder via the S3 relay.
-    async fn s3_sync_folder(&self, folder_id: &str) -> Result<SyncStats> {
-        let backend = match self.s3_backend() {
-            Some(b) => b,
-            None => return Ok(SyncStats::default()),
-        };
+    /// for a single folder via one storage connection.
+    async fn s3_sync_folder(
+        &self,
+        remote_id: &str,
+        backend: &Arc<S3Backend>,
+        folder_id: &str,
+    ) -> Result<SyncStats> {
         let root = self.folder_path(folder_id)?;
         let device = self.local_device_id();
         let folder_cfg = self.folders().into_iter().find(|f| f.id == folder_id);
@@ -1392,20 +1508,21 @@ impl Engine {
         let manifest_changed = backend
             .put_index(&device, folder_id, &content_root, encrypted, &local_index)
             .await?;
-        let already_clean = self.inner.clean_push.lock().unwrap().contains(folder_id);
+        let push_key = (remote_id.to_string(), folder_id.to_string());
+        let already_clean = self.inner.clean_push.lock().unwrap().contains(&push_key);
         if manifest_changed {
-            self.inner.clean_push.lock().unwrap().remove(folder_id);
+            self.inner.clean_push.lock().unwrap().remove(&push_key);
         }
 
         if manifest_changed || !already_clean {
-            self.s3_push_contents(&backend, folder_id, &content_root, &local_index, &enc_key)
+            self.s3_push_contents(remote_id, backend, folder_id, &content_root, &local_index, &enc_key)
                 .await?;
         }
 
         // --- Pull: reconcile every other device's manifest.
         let mut stats = SyncStats::default();
         let remotes = backend.list_device_indexes(folder_id, &device).await?;
-        self.s3_apply_remotes(&backend, folder_id, &root, &enc_key, remotes, &mut stats)
+        self.s3_apply_remotes(backend, folder_id, &root, &enc_key, remotes, &mut stats)
             .await?;
 
         backend.save_cache();
@@ -1417,6 +1534,7 @@ impl Engine {
     /// Marks the folder clean when everything succeeds.
     async fn s3_push_contents(
         &self,
+        remote_id: &str,
         backend: &Arc<S3Backend>,
         folder_id: &str,
         content_root: &str,
@@ -1568,7 +1686,7 @@ impl Engine {
                 .clean_push
                 .lock()
                 .unwrap()
-                .insert(folder_id.to_string());
+                .insert((remote_id.to_string(), folder_id.to_string()));
         }
         Ok(())
     }
@@ -1703,28 +1821,52 @@ impl Engine {
         Ok(())
     }
 
-    /// Start the background sync loop. A full pass runs every
-    /// `interval_secs`, but local changes (watcher, explorer operations) set
-    /// a dirty flag that triggers a pass within ~2 seconds.
+    /// Start the background sync loop. Every connection runs a full pass on
+    /// its own interval; local changes (watcher, explorer operations) set a
+    /// dirty flag that pushes to every connection within ~2 seconds.
     /// Idempotent: a second call replaces the previous loop.
-    pub fn start_sync_loop(&self, interval_secs: u64) {
+    pub fn start_sync_loop(&self) {
         let engine = self.clone();
         let handle = tokio::spawn(async move {
             let mut ticker = tokio::time::interval(std::time::Duration::from_secs(2));
-            let mut since_full = 0u64;
+            let mut remote_elapsed: std::collections::HashMap<String, u64> =
+                std::collections::HashMap::new();
+            let mut p2p_elapsed = 0u64;
             loop {
                 ticker.tick().await;
-                since_full += 2;
+                p2p_elapsed += 2;
                 let dirty = engine
                     .inner
                     .dirty
                     .swap(false, std::sync::atomic::Ordering::Relaxed);
-                if dirty || since_full >= interval_secs.max(2) {
-                    since_full = 0;
-                    if let Err(e) = engine.sync_once().await {
-                        tracing::warn!("sync_once failed: {e}");
+                let folders = engine.sync_folder_ids();
+
+                if engine.p2p_running() && (dirty || p2p_elapsed >= 60) {
+                    p2p_elapsed = 0;
+                    engine.p2p_pass(&folders).await;
+                }
+
+                let mut any_pass = false;
+                for (remote, backend) in engine.connected_remotes() {
+                    let elapsed = remote_elapsed.entry(remote.id.clone()).or_insert(0);
+                    *elapsed += 2;
+                    let interval = if remote.interval_secs == 0 {
+                        60
+                    } else {
+                        remote.interval_secs
+                    };
+                    if dirty || *elapsed >= interval {
+                        *elapsed = 0;
+                        any_pass = true;
+                        engine.s3_pass(&remote, &backend, &folders).await;
                     }
                 }
+                #[cfg(windows)]
+                if any_pass {
+                    engine.refresh_on_demand().await;
+                }
+                #[cfg(not(windows))]
+                let _ = any_pass;
             }
         });
         if let Some(old) = self.inner.sync_task.lock().unwrap().replace(handle) {
