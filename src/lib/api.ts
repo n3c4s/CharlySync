@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import type {
+  AppStatus,
   ConflictEntry,
   DeviceInfo,
   EngineEvent,
@@ -12,6 +13,7 @@ import type {
   S3Config,
   S3File,
   S3Listing,
+  WorkspaceApp,
   WorkspaceFolder,
 } from "./types";
 
@@ -38,6 +40,10 @@ export const api = {
     invoke<void>("set_folder_remotes", { id, remotes }),
   setFolderFilters: (id: string, devMode: boolean, disguiseMode: boolean) =>
     invoke<void>("set_folder_filters", { id, devMode, disguiseMode }),
+  listApps: () => invoke<AppStatus[]>("list_apps"),
+  installApp: (name: string) => invoke<void>("install_app", { name }),
+  setWorkspaceApps: (apps: WorkspaceApp[]) =>
+    invoke<void>("set_workspace_apps", { apps }),
   fetchWorkspace: (remote: string | null) =>
     invoke<WorkspaceFolder[]>("fetch_workspace", { remote }),
   adoptWorkspace: (remote: string | null, basePath: string, folderIds: string[]) =>

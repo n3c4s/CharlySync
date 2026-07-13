@@ -690,7 +690,7 @@ dependencies = [
 
 [[package]]
 name = "charly-core"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "anyhow",
  "blake3",
@@ -719,7 +719,7 @@ dependencies = [
 
 [[package]]
 name = "charlysync"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "anyhow",
  "charly-core",

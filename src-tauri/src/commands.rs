@@ -409,6 +409,131 @@ pub async fn adopt_workspace(
         .map_err(err_string)
 }
 
+/// A workspace app plus whether it's installed on this machine
+/// (None = can't tell, e.g. no package id for this OS).
+#[derive(serde::Serialize)]
+pub struct AppStatus {
+    #[serde(flatten)]
+    pub app: charly_core::WorkspaceApp,
+    pub installed: Option<bool>,
+}
+
+/// The package id for this OS, if declared.
+fn pkg_id(app: &charly_core::WorkspaceApp) -> Option<String> {
+    #[cfg(windows)]
+    let id = app.winget_id.trim();
+    #[cfg(not(windows))]
+    let id = app.brew_id.trim();
+    (!id.is_empty()).then(|| id.to_string())
+}
+
+/// Run the OS package manager without flashing a console window.
+fn pkg_command(args: &[&str]) -> std::process::Command {
+    #[cfg(windows)]
+    let mut cmd = std::process::Command::new("winget");
+    #[cfg(not(windows))]
+    let mut cmd = std::process::Command::new("brew");
+    cmd.args(args);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    cmd
+}
+
+fn app_installed(id: &str) -> Option<bool> {
+    #[cfg(windows)]
+    let out = pkg_command(&["list", "--id", id, "--exact", "--disable-interactivity"]).output();
+    #[cfg(not(windows))]
+    let out = pkg_command(&["list", id]).output();
+    out.ok().map(|o| o.status.success())
+}
+
+/// The workspace app list plus per-app installed status.
+#[tauri::command]
+pub async fn list_apps(engine: State<'_, Engine>) -> Result<Vec<AppStatus>, String> {
+    let apps = engine.workspace_apps();
+    tauri::async_runtime::spawn_blocking(move || {
+        apps.into_iter()
+            .map(|app| {
+                let installed = pkg_id(&app).and_then(|id| app_installed(&id));
+                AppStatus { app, installed }
+            })
+            .collect()
+    })
+    .await
+    .map_err(err_string)
+}
+
+/// Install one workspace app through winget/brew (silent). Slow: minutes.
+#[tauri::command]
+pub async fn install_app(engine: State<'_, Engine>, name: String) -> Result<(), String> {
+    let engine = engine.inner().clone();
+    let app = engine
+        .workspace_apps()
+        .into_iter()
+        .find(|a| a.name == name)
+        .ok_or_else(|| "unknown app".to_string())?;
+    let id = pkg_id(&app).ok_or_else(|| {
+        "Esta app no tiene id para este sistema. / No package id for this OS.".to_string()
+    })?;
+
+    engine.emit(charly_core::EngineEvent::Log {
+        level: "info".into(),
+        message: format!("Installing '{}' ({id})…", app.name),
+    });
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        #[cfg(windows)]
+        let out = pkg_command(&[
+            "install",
+            "--id",
+            &id,
+            "--exact",
+            "--silent",
+            "--accept-package-agreements",
+            "--accept-source-agreements",
+            "--disable-interactivity",
+        ])
+        .output();
+        #[cfg(not(windows))]
+        let out = pkg_command(&["install", &id]).output();
+        out
+    })
+    .await
+    .map_err(err_string)?
+    .map_err(err_string)?;
+
+    if result.status.success() {
+        engine.emit(charly_core::EngineEvent::Log {
+            level: "info".into(),
+            message: format!("'{}' installed", app.name),
+        });
+        Ok(())
+    } else {
+        let detail = String::from_utf8_lossy(&result.stdout);
+        let msg = format!(
+            "install of '{}' failed: {}",
+            app.name,
+            detail.lines().last().unwrap_or("unknown error")
+        );
+        engine.emit(charly_core::EngineEvent::Log {
+            level: "error".into(),
+            message: msg.clone(),
+        });
+        Err(msg)
+    }
+}
+
+/// Replace the workspace app list.
+#[tauri::command]
+pub fn set_workspace_apps(
+    engine: State<'_, Engine>,
+    apps: Vec<charly_core::WorkspaceApp>,
+) -> Result<(), String> {
+    engine.set_workspace_apps(apps).map_err(err_string)
+}
+
 /// Whether an E2E master key is currently loaded.
 #[tauri::command]
 pub fn e2e_status(engine: State<'_, Engine>) -> bool {

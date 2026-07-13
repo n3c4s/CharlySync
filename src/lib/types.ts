@@ -72,6 +72,18 @@ export interface WorkspaceFolder {
   disguise_mode: boolean;
 }
 
+// One application declared in the workspace (winget/brew installable).
+export interface WorkspaceApp {
+  name: string;
+  winget_id: string;
+  brew_id: string;
+}
+
+// A workspace app plus whether it's installed here (null = unknown).
+export interface AppStatus extends WorkspaceApp {
+  installed: boolean | null;
+}
+
 // A configured storage connection plus live status.
 export interface RemoteStatus {
   id: string;

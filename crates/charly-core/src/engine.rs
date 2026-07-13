@@ -110,6 +110,9 @@ pub struct WorkspaceFolder {
 pub struct WorkspaceManifest {
     pub version: u32,
     pub folders: Vec<WorkspaceFolder>,
+    /// Applications the workspace expects (installed via winget/brew).
+    #[serde(default)]
+    pub apps: Vec<crate::config::WorkspaceApp>,
 }
 
 /// A conflict copy and the original file it relates to.
@@ -1062,10 +1065,29 @@ impl Engine {
         }
     }
 
+    /// The applications declared in this workspace.
+    pub fn workspace_apps(&self) -> Vec<crate::config::WorkspaceApp> {
+        self.state().config.apps.clone()
+    }
+
+    /// Replace the workspace app list (republished on the next pass).
+    pub fn set_workspace_apps(&self, apps: Vec<crate::config::WorkspaceApp>) -> Result<()> {
+        {
+            let mut state = self.state_mut();
+            state.config.apps = apps;
+            self.persist_config(&state)?;
+        }
+        self.inner
+            .dirty
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+        Ok(())
+    }
+
     /// The device-independent description of this workspace (no paths).
     fn workspace_manifest(&self) -> WorkspaceManifest {
         WorkspaceManifest {
             version: 1,
+            apps: self.workspace_apps(),
             folders: self
                 .folders()
                 .into_iter()
@@ -1081,14 +1103,21 @@ impl Engine {
         }
     }
 
+    /// Read a connection's raw workspace manifest, if any.
+    async fn fetch_manifest(&self, remote: Option<&str>) -> Result<Option<WorkspaceManifest>> {
+        let backend = self.backend_for(remote)?;
+        let Some(body) = backend.get_workspace().await? else {
+            return Ok(None);
+        };
+        Ok(Some(serde_json::from_slice(&body)?))
+    }
+
     /// Read a connection's workspace manifest (folders not yet configured on
     /// this device can then be adopted).
     pub async fn fetch_workspace(&self, remote: Option<&str>) -> Result<Vec<WorkspaceFolder>> {
-        let backend = self.backend_for(remote)?;
-        let Some(body) = backend.get_workspace().await? else {
+        let Some(manifest) = self.fetch_manifest(remote).await? else {
             return Ok(Vec::new());
         };
-        let manifest: WorkspaceManifest = serde_json::from_slice(&body)?;
         let local: std::collections::HashSet<String> =
             self.folders().into_iter().map(|f| f.id).collect();
         Ok(manifest
@@ -1108,11 +1137,30 @@ impl Engine {
         base_path: std::path::PathBuf,
         folder_ids: Vec<String>,
     ) -> Result<u32> {
-        let available = self.fetch_workspace(remote).await?;
-        let selected: Vec<WorkspaceFolder> = available
-            .into_iter()
-            .filter(|f| folder_ids.contains(&f.id))
+        let manifest = self.fetch_manifest(remote).await?.unwrap_or(WorkspaceManifest {
+            version: 1,
+            folders: Vec::new(),
+            apps: Vec::new(),
+        });
+        let local_ids: std::collections::HashSet<String> =
+            self.folders().into_iter().map(|f| f.id).collect();
+        let selected: Vec<WorkspaceFolder> = manifest
+            .folders
+            .iter()
+            .filter(|f| folder_ids.contains(&f.id) && !local_ids.contains(&f.id))
+            .cloned()
             .collect();
+
+        // Adopting a workspace also brings its app list (merged by name).
+        {
+            let mut state = self.state_mut();
+            for app in &manifest.apps {
+                if !state.config.apps.iter().any(|a| a.name == app.name) {
+                    state.config.apps.push(app.clone());
+                }
+            }
+            self.persist_config(&state)?;
+        }
         if selected.is_empty() {
             return Ok(0);
         }

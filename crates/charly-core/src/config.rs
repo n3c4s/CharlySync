@@ -134,6 +134,18 @@ pub struct RemoteConfig {
     pub interval_secs: u64,
 }
 
+/// One application declared in the workspace: installable per-OS through
+/// the native package manager (winget on Windows, Homebrew on macOS).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WorkspaceApp {
+    /// Display name, also the merge key across devices.
+    pub name: String,
+    #[serde(default)]
+    pub winget_id: String,
+    #[serde(default)]
+    pub brew_id: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct AppConfig {
     #[serde(default)]
@@ -149,6 +161,9 @@ pub struct AppConfig {
     /// Legacy global interval; remotes now carry their own.
     #[serde(default)]
     pub sync_interval_secs: u64,
+    /// Applications declared in the workspace (installed via winget/brew).
+    #[serde(default)]
+    pub apps: Vec<WorkspaceApp>,
 }
 
 impl AppConfig {

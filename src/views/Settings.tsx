@@ -1,12 +1,24 @@
 import { useEffect, useState } from "react";
-import { Cloud, CloudOff, Lock, Plug, Plus, Power, Save, Trash2 } from "lucide-react";
+import {
+  Cloud,
+  CloudOff,
+  Download,
+  Lock,
+  Package,
+  Plug,
+  Plus,
+  Power,
+  RefreshCw,
+  Save,
+  Trash2,
+} from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useStore } from "../store";
 import { api } from "../lib/api";
 import { Badge, Button, Card, Input, SectionTitle, Toggle } from "../components/ui";
 import { toast } from "../lib/toast";
 import { confirmAction } from "../lib/confirm";
-import type { RemoteStatus, S3Config } from "../lib/types";
+import type { AppStatus, RemoteStatus, S3Config } from "../lib/types";
 
 const INTERVALS = [
   { secs: 60, key: "settings.intervalRealtime" },
@@ -202,6 +214,70 @@ export function Settings() {
     (storage.provider === "gcs" && !storage.bucket) ||
     (storage.provider === "azure" && (!storage.bucket || !storage.access_key_id)) ||
     (storage.provider === "webdav" && !storage.endpoint?.trim());
+
+  // ---- Workspace apps --------------------------------------------------------
+  const [apps, setApps] = useState<AppStatus[] | null>(null);
+  const [appBusy, setAppBusy] = useState<string | null>(null);
+  const [newApp, setNewApp] = useState({ name: "", winget_id: "", brew_id: "" });
+
+  const refreshApps = async () => {
+    try {
+      setApps(await api.listApps());
+    } catch (e) {
+      toast.error(String(e));
+    }
+  };
+
+  useEffect(() => {
+    refreshApps();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const addApp = async () => {
+    if (!newApp.name.trim()) return;
+    const list = (apps ?? []).map(({ installed: _i, ...a }) => a);
+    list.push({ ...newApp, name: newApp.name.trim() });
+    try {
+      await api.setWorkspaceApps(list);
+      setNewApp({ name: "", winget_id: "", brew_id: "" });
+      await refreshApps();
+    } catch (e) {
+      toast.error(String(e));
+    }
+  };
+
+  const removeApp = async (name: string) => {
+    const list = (apps ?? [])
+      .filter((a) => a.name !== name)
+      .map(({ installed: _i, ...a }) => a);
+    try {
+      await api.setWorkspaceApps(list);
+      await refreshApps();
+    } catch (e) {
+      toast.error(String(e));
+    }
+  };
+
+  const installOne = async (name: string) => {
+    setAppBusy(name);
+    try {
+      await api.installApp(name);
+      toast.success(t("settings.appInstalled", { name }));
+      await refreshApps();
+    } catch (e) {
+      toast.error(String(e));
+    } finally {
+      setAppBusy(null);
+    }
+  };
+
+  const installMissing = async () => {
+    for (const a of apps ?? []) {
+      if (a.installed === false) {
+        await installOne(a.name);
+      }
+    }
+  };
 
   // ---- E2E -------------------------------------------------------------------
   const [e2eConfigured, setE2eConfigured] = useState(false);
@@ -406,6 +482,100 @@ export function Settings() {
             </Card>
           )}
         </div>
+      </div>
+
+      <div>
+        <SectionTitle
+          title={t("settings.appsTitle")}
+          subtitle={t("settings.appsSubtitle")}
+          action={
+            (apps ?? []).some((a) => a.installed === false) ? (
+              <Button onClick={installMissing} disabled={appBusy !== null}>
+                <Download size={14} /> {t("settings.installMissing")}
+              </Button>
+            ) : undefined
+          }
+        />
+        <Card>
+          {(apps ?? []).length > 0 && (
+            <ul className="divide-y divide-slate-50 dark:divide-slate-800/60">
+              {(apps ?? []).map((a) => (
+                <li key={a.name} className="flex items-center gap-3 px-4 py-2.5">
+                  <Package size={16} className="shrink-0 text-slate-400" />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[13px] font-medium text-slate-900 dark:text-slate-100">
+                      {a.name}
+                    </p>
+                    <p className="truncate text-[11px] text-slate-400 dark:text-slate-500">
+                      {a.winget_id && `winget: ${a.winget_id}`}
+                      {a.winget_id && a.brew_id && " · "}
+                      {a.brew_id && `brew: ${a.brew_id}`}
+                    </p>
+                  </div>
+                  <span
+                    className={`shrink-0 text-[11px] font-medium ${
+                      a.installed === true
+                        ? "text-emerald-500"
+                        : a.installed === false
+                          ? "text-amber-500"
+                          : "text-slate-400"
+                    }`}
+                  >
+                    {a.installed === true
+                      ? t("settings.appOk")
+                      : a.installed === false
+                        ? t("settings.appMissing")
+                        : t("settings.appUnknown")}
+                  </span>
+                  {a.installed === false && (
+                    <Button
+                      variant="subtle"
+                      className="!h-7 !px-2 !text-xs"
+                      disabled={appBusy !== null}
+                      onClick={() => installOne(a.name)}
+                    >
+                      {appBusy === a.name ? (
+                        <RefreshCw size={13} className="animate-spin" />
+                      ) : (
+                        <Download size={13} />
+                      )}
+                    </Button>
+                  )}
+                  <button
+                    onClick={() => removeApp(a.name)}
+                    className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-slate-300 hover:bg-rose-500/10 hover:text-rose-500 dark:text-slate-600"
+                    title={t("common.delete")}
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 px-4 py-3 dark:border-slate-800">
+            <Input
+              value={newApp.name}
+              onChange={(e) => setNewApp({ ...newApp, name: e.target.value })}
+              placeholder={t("settings.appName")}
+              className="!w-40 flex-none"
+            />
+            <Input
+              value={newApp.winget_id}
+              onChange={(e) => setNewApp({ ...newApp, winget_id: e.target.value })}
+              placeholder="winget id (VideoLAN.VLC)"
+              className="!w-56 flex-none"
+            />
+            <Input
+              value={newApp.brew_id}
+              onChange={(e) => setNewApp({ ...newApp, brew_id: e.target.value })}
+              placeholder="brew id (vlc)"
+              className="!w-40 flex-none"
+            />
+            <Button variant="subtle" onClick={addApp} disabled={!newApp.name.trim()}>
+              <Plus size={14} /> {t("settings.appAdd")}
+            </Button>
+          </div>
+        </Card>
       </div>
 
       <div>
