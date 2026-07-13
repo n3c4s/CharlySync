@@ -67,6 +67,10 @@ fn default_true() -> bool {
     true
 }
 
+fn default_provider() -> String {
+    "s3".to_string()
+}
+
 /// Another device this one is paired with. Trust is anchored on the iroh
 /// `NodeId`: the QUIC connection is mutually authenticated by that key, so any
 /// peer in this list is allowed to sync.
@@ -82,6 +86,10 @@ pub struct PeerConfig {
 /// lives in the OS credential store and is looked up by `access_key_id`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct S3Config {
+    /// Storage provider: "s3" (default, any S3-compatible), "gcs"
+    /// (Google Cloud Storage), "azure" (Blob Storage) or "webdav".
+    #[serde(default = "default_provider")]
+    pub provider: String,
     pub bucket: String,
     pub region: String,
     /// Optional custom endpoint (for S3-compatible providers like MinIO/R2).
@@ -105,6 +113,10 @@ pub struct AppConfig {
     pub peers: Vec<PeerConfig>,
     #[serde(default)]
     pub s3: Option<S3Config>,
+    /// Seconds between full sync passes (remote polling). Local changes
+    /// always trigger a pass within ~2s regardless. 0 = default (60).
+    #[serde(default)]
+    pub sync_interval_secs: u64,
 }
 
 impl AppConfig {

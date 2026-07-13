@@ -32,6 +32,7 @@ export function Settings() {
   };
 
   const [s3, setS3] = useState<S3Config>({
+    provider: "s3",
     bucket: "",
     region: "",
     endpoint: null,
@@ -86,6 +87,22 @@ export function Settings() {
   };
 
   const set = (patch: Partial<S3Config>) => setS3((s) => ({ ...s, ...patch }));
+
+  const [syncInterval, setSyncInterval] = useState(60);
+
+  useEffect(() => {
+    api.getSyncInterval().then(setSyncInterval).catch(() => {});
+  }, []);
+
+  const changeInterval = async (secs: number) => {
+    setSyncInterval(secs);
+    try {
+      await api.setSyncInterval(secs);
+      toast.success(t("settings.intervalSaved"));
+    } catch (e) {
+      toast.error(String(e));
+    }
+  };
 
   const [e2eConfigured, setE2eConfigured] = useState(false);
   const [e2ePass, setE2ePass] = useState("");
@@ -158,29 +175,53 @@ export function Settings() {
           }
         />
         <Card className="space-y-3 p-4">
+          <div>
+            <label className="mb-1 block text-xs text-slate-500 dark:text-slate-400">
+              {t("settings.provider")}
+            </label>
+            <select
+              value={s3.provider}
+              onChange={(e) => set({ provider: e.target.value as S3Config["provider"] })}
+              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+            >
+              <option value="s3">{t("settings.providerS3")}</option>
+              <option value="gcs">{t("settings.providerGcs")}</option>
+              <option value="azure">{t("settings.providerAzure")}</option>
+              <option value="webdav">{t("settings.providerWebdav")}</option>
+            </select>
+            <p className="mt-1 text-xs text-slate-400 dark:text-slate-600">
+              {t(`settings.providerHint_${s3.provider}`)}
+            </p>
+          </div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div>
-              <label className="mb-1 block text-xs text-slate-500 dark:text-slate-400">
-                {t("settings.bucket")}
-              </label>
-              <Input value={s3.bucket} onChange={(e) => set({ bucket: e.target.value })} placeholder="mi-bucket" />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs text-slate-500 dark:text-slate-400">
-                {t("settings.region")}
-              </label>
-              <Input value={s3.region} onChange={(e) => set({ region: e.target.value })} placeholder="eu-west-1" />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs text-slate-500 dark:text-slate-400">
-                {t("settings.endpoint")}
-              </label>
-              <Input
-                value={s3.endpoint ?? ""}
-                onChange={(e) => set({ endpoint: e.target.value })}
-                placeholder="https://… (R2, MinIO)"
-              />
-            </div>
+            {s3.provider !== "webdav" && (
+              <div>
+                <label className="mb-1 block text-xs text-slate-500 dark:text-slate-400">
+                  {s3.provider === "azure" ? t("settings.container") : t("settings.bucket")}
+                </label>
+                <Input value={s3.bucket} onChange={(e) => set({ bucket: e.target.value })} placeholder="mi-bucket" />
+              </div>
+            )}
+            {s3.provider === "s3" && (
+              <div>
+                <label className="mb-1 block text-xs text-slate-500 dark:text-slate-400">
+                  {t("settings.region")}
+                </label>
+                <Input value={s3.region} onChange={(e) => set({ region: e.target.value })} placeholder="us-east-005" />
+              </div>
+            )}
+            {(s3.provider === "s3" || s3.provider === "webdav") && (
+              <div>
+                <label className="mb-1 block text-xs text-slate-500 dark:text-slate-400">
+                  {s3.provider === "webdav" ? t("settings.webdavUrl") : t("settings.endpoint")}
+                </label>
+                <Input
+                  value={s3.endpoint ?? ""}
+                  onChange={(e) => set({ endpoint: e.target.value })}
+                  placeholder={s3.provider === "webdav" ? "https://nas.local:5006/home" : "https://… (B2, R2, MinIO, QNAP)"}
+                />
+              </div>
+            )}
             <div>
               <label className="mb-1 block text-xs text-slate-500 dark:text-slate-400">
                 {t("settings.prefix")}
@@ -189,22 +230,30 @@ export function Settings() {
             </div>
             <div>
               <label className="mb-1 block text-xs text-slate-500 dark:text-slate-400">
-                {t("settings.accessKey")}
+                {s3.provider === "gcs"
+                  ? t("settings.gcsKeyPath")
+                  : s3.provider === "azure"
+                    ? t("settings.azureAccount")
+                    : s3.provider === "webdav"
+                      ? t("settings.username")
+                      : t("settings.accessKey")}
               </label>
               <Input value={s3.access_key_id} onChange={(e) => set({ access_key_id: e.target.value })} />
             </div>
-            <div>
-              <label className="mb-1 block text-xs text-slate-500 dark:text-slate-400">
-                {t("settings.secretKey")}
-                <span className="ml-1 text-slate-400 dark:text-slate-600">{t("settings.secretKeyHint")}</span>
-              </label>
-              <Input
-                type="password"
-                value={secret}
-                onChange={(e) => setSecret(e.target.value)}
-                placeholder={s3Config ? t("settings.secretKeySaved") : ""}
-              />
-            </div>
+            {s3.provider !== "gcs" && (
+              <div>
+                <label className="mb-1 block text-xs text-slate-500 dark:text-slate-400">
+                  {s3.provider === "webdav" ? t("settings.password") : t("settings.secretKey")}
+                  <span className="ml-1 text-slate-400 dark:text-slate-600">{t("settings.secretKeyHint")}</span>
+                </label>
+                <Input
+                  type="password"
+                  value={secret}
+                  onChange={(e) => setSecret(e.target.value)}
+                  placeholder={s3Config ? t("settings.secretKeySaved") : ""}
+                />
+              </div>
+            )}
           </div>
 
           <div className="flex justify-end gap-2">
@@ -215,13 +264,41 @@ export function Settings() {
             )}
             <Button
               onClick={saveS3}
-              disabled={s3Busy || !s3.bucket || !s3.region || !s3.access_key_id}
+              disabled={
+                s3Busy ||
+                (s3.provider === "s3" && (!s3.bucket || !s3.region || !s3.access_key_id)) ||
+                (s3.provider === "gcs" && !s3.bucket) ||
+                (s3.provider === "azure" && (!s3.bucket || !s3.access_key_id)) ||
+                (s3.provider === "webdav" && !s3.endpoint?.trim())
+              }
             >
               <Cloud size={15} /> {s3Busy ? t("settings.connecting") : t("settings.saveAndConnect")}
             </Button>
           </div>
         </Card>
       </div>
+      <div>
+        <SectionTitle
+          title={t("settings.intervalTitle")}
+          subtitle={t("settings.intervalSubtitle")}
+        />
+        <Card className="p-4">
+          <select
+            value={syncInterval}
+            onChange={(e) => changeInterval(Number(e.target.value))}
+            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+          >
+            <option value={60}>{t("settings.intervalRealtime")}</option>
+            <option value={900}>{t("settings.interval15m")}</option>
+            <option value={3600}>{t("settings.interval1h")}</option>
+            <option value={21600}>{t("settings.interval6h")}</option>
+          </select>
+          <p className="mt-2 text-xs text-slate-400 dark:text-slate-600">
+            {t("settings.intervalHint")}
+          </p>
+        </Card>
+      </div>
+
       <div>
         <SectionTitle
           title={t("settings.e2eTitle")}

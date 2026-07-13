@@ -170,13 +170,19 @@ pub fn mount(
         .is_registered()
         .map_err(|e| map_err("is_registered", e))?
     {
-        let info = SyncRootInfo::default()
+        // Windows refuses to register a sync root without an icon resource;
+        // point it at our own executable's embedded icon.
+        let icon = std::env::current_exe()
+            .map(|p| format!("{},0", p.display()))
+            .unwrap_or_else(|_| "%SystemRoot%\\system32\\imageres.dll,-1043".to_string());
+        let mut info = SyncRootInfo::default()
             .with_display_name(display)
             .with_hydration_type(HydrationType::Full)
             .with_population_type(PopulationType::AlwaysFull)
             .with_version("1")
             .with_path(local_root)
             .map_err(|e| map_err("sync root path", e))?;
+        info.set_icon(icon);
         sync_root_id
             .register(info)
             .map_err(|e| map_err("register sync root", e))?;

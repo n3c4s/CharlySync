@@ -32,7 +32,10 @@ export interface PeerConfig {
   label: string;
 }
 
+export type StorageProvider = "s3" | "gcs" | "azure" | "webdav";
+
 export interface S3Config {
+  provider: StorageProvider;
   bucket: string;
   region: string;
   endpoint: string | null;

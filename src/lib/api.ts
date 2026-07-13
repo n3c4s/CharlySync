@@ -64,6 +64,10 @@ export const api = {
   s3Restore: (path: string, versionKey: string) =>
     invoke<void>("s3_restore", { path, versionKey }),
 
+  getSyncInterval: () => invoke<number>("get_sync_interval"),
+  setSyncInterval: (secs: number) =>
+    invoke<void>("set_sync_interval", { secs }),
+
   // End-to-end encryption
   e2eStatus: () => invoke<boolean>("e2e_status"),
   setE2eKey: (passphrase: string) =>

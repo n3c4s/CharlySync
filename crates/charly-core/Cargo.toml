@@ -1,6 +1,6 @@
 [package]
 name = "charly-core"
-version = "0.5.1"
+version = "0.6.0"
 edition = "2021"
 description = "Core synchronization engine for CharlySync (P2P + S3)"
 
@@ -35,8 +35,8 @@ data-encoding = "2"
 iroh = "1"
 futures-lite = "2"
 
-# S3 (and S3-compatible) object storage backend
-object_store = { version = "0.14", features = ["aws"] }
+# Object storage backends: S3-compatible, Google Cloud, Azure, WebDAV/HTTP
+object_store = { version = "0.14", features = ["aws", "gcp", "azure", "http"] }
 
 # Time handling
 time = { version = "0.3", features = ["formatting", "macros"] }

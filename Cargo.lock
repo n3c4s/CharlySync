@@ -680,7 +680,7 @@ dependencies = [
 
 [[package]]
 name = "charly-core"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "blake3",
@@ -708,7 +708,7 @@ dependencies = [
 
 [[package]]
 name = "charlysync"
-version = "0.6.2"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "charly-core",
@@ -4116,6 +4116,7 @@ dependencies = [
  "futures-util",
  "http",
  "http-body-util",
+ "httparse",
  "humantime",
  "hyper",
  "itertools",

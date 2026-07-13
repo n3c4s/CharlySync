@@ -851,6 +851,23 @@ impl Engine {
         }
     }
 
+    /// Seconds between full sync passes (60 when unset).
+    pub fn sync_interval(&self) -> u64 {
+        let v = self.state().config.sync_interval_secs;
+        if v == 0 { 60 } else { v }
+    }
+
+    /// Persist a new full-pass interval and restart the loop with it.
+    pub fn set_sync_interval(&self, secs: u64) -> Result<()> {
+        {
+            let mut state = self.state_mut();
+            state.config.sync_interval_secs = secs;
+            self.persist_config(&state)?;
+        }
+        self.start_sync_loop(self.sync_interval());
+        Ok(())
+    }
+
     /// Record that a folder completed a sync pass just now.
     fn mark_synced(&self, folder_id: &str) {
         self.inner
@@ -1448,7 +1465,13 @@ impl Engine {
             }
             let remote_size = remote_objects.get(&f.rel_path).copied();
             if backend
-                .file_is_current(&content_root, &f.rel_path, &meta_of(&f.hash), remote_size)
+                .file_is_current(
+                    &content_root,
+                    &f.rel_path,
+                    &meta_of(&f.hash),
+                    f.size,
+                    remote_size,
+                )
                 .await
             {
                 continue;

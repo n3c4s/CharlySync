@@ -100,6 +100,9 @@ pub struct S3Backend {
     /// those checks are billed as download transactions by providers.
     uploaded: Mutex<HashMap<String, String>>,
     cache_path: Option<std::path::PathBuf>,
+    /// Whether the provider stores custom object metadata (the blake3
+    /// stamp). WebDAV does not; it falls back to cache + size checks.
+    supports_metadata: bool,
     /// Cache of manifest path -> hash of the last body we pushed.
     pushed_manifests: Mutex<HashMap<String, String>>,
     /// Cache of manifest path -> etag last seen, so unchanged manifests are
@@ -127,30 +130,105 @@ impl S3Backend {
         let client_options = object_store::ClientOptions::new()
             .with_timeout(std::time::Duration::from_secs(15 * 60))
             .with_connect_timeout(std::time::Duration::from_secs(10));
-        let mut builder = AmazonS3Builder::new()
-            .with_bucket_name(&cfg.bucket)
-            .with_region(&cfg.region)
-            .with_access_key_id(&cfg.access_key_id)
-            .with_secret_access_key(secret_access_key)
-            .with_client_options(client_options);
 
-        if let Some(endpoint) = &cfg.endpoint {
-            // object_store panics deep inside request signing when the
-            // endpoint has no scheme, so normalize instead of passing through.
-            let endpoint = endpoint.trim().trim_end_matches('/');
-            let endpoint = if endpoint.starts_with("http://") || endpoint.starts_with("https://") {
-                endpoint.to_string()
-            } else {
-                format!("https://{endpoint}")
-            };
-            if endpoint.starts_with("http://") {
-                builder = builder.with_allow_http(true);
+        let (store, supports_metadata): (Arc<dyn ObjectStore>, bool) = match cfg.provider.as_str()
+        {
+            "gcs" => {
+                // `access_key_id` holds the path to the service-account JSON
+                // (empty = application default credentials).
+                let mut builder = object_store::gcp::GoogleCloudStorageBuilder::new()
+                    .with_bucket_name(&cfg.bucket)
+                    .with_client_options(client_options);
+                if !cfg.access_key_id.trim().is_empty() {
+                    builder = builder.with_service_account_path(cfg.access_key_id.trim());
+                }
+                (
+                    Arc::new(builder.build().map_err(|e| map_err("build gcs", e))?),
+                    true,
+                )
             }
-            builder = builder.with_endpoint(endpoint);
-        }
+            "azure" => {
+                // `access_key_id` = storage account, secret = access key,
+                // bucket = container.
+                let builder = object_store::azure::MicrosoftAzureBuilder::new()
+                    .with_container_name(&cfg.bucket)
+                    .with_account(&cfg.access_key_id)
+                    .with_access_key(secret_access_key)
+                    .with_client_options(client_options);
+                (
+                    Arc::new(builder.build().map_err(|e| map_err("build azure", e))?),
+                    true,
+                )
+            }
+            "webdav" => {
+                // `endpoint` = base URL; basic auth goes in the URL userinfo.
+                let raw = cfg
+                    .endpoint
+                    .clone()
+                    .unwrap_or_default()
+                    .trim()
+                    .trim_end_matches('/')
+                    .to_string();
+                if raw.is_empty() {
+                    return Err(CoreError::Config("WebDAV needs a URL".into()));
+                }
+                let with_scheme = if raw.starts_with("http://") || raw.starts_with("https://") {
+                    raw
+                } else {
+                    format!("https://{raw}")
+                };
+                let url = if cfg.access_key_id.trim().is_empty() {
+                    with_scheme
+                } else {
+                    let (scheme, rest) = with_scheme.split_once("://").unwrap_or(("https", ""));
+                    format!(
+                        "{scheme}://{}:{}@{rest}",
+                        cfg.access_key_id.trim(),
+                        secret_access_key
+                    )
+                };
+                let builder = object_store::http::HttpBuilder::new()
+                    .with_url(url)
+                    .with_client_options(client_options.with_allow_http(true));
+                // WebDAV has no custom-metadata support; uploads are trusted
+                // via the persistent local cache and size comparison instead.
+                (
+                    Arc::new(builder.build().map_err(|e| map_err("build webdav", e))?),
+                    false,
+                )
+            }
+            _ => {
+                let mut builder = AmazonS3Builder::new()
+                    .with_bucket_name(&cfg.bucket)
+                    .with_region(&cfg.region)
+                    .with_access_key_id(&cfg.access_key_id)
+                    .with_secret_access_key(secret_access_key)
+                    .with_client_options(client_options);
 
-        let store = builder.build().map_err(|e| map_err("build", e))?;
-        let mut backend = Self::with_store(Arc::new(store), &cfg.prefix);
+                if let Some(endpoint) = &cfg.endpoint {
+                    // object_store panics deep inside request signing when the
+                    // endpoint has no scheme, so normalize instead.
+                    let endpoint = endpoint.trim().trim_end_matches('/');
+                    let endpoint =
+                        if endpoint.starts_with("http://") || endpoint.starts_with("https://") {
+                            endpoint.to_string()
+                        } else {
+                            format!("https://{endpoint}")
+                        };
+                    if endpoint.starts_with("http://") {
+                        builder = builder.with_allow_http(true);
+                    }
+                    builder = builder.with_endpoint(endpoint);
+                }
+                (
+                    Arc::new(builder.build().map_err(|e| map_err("build", e))?),
+                    true,
+                )
+            }
+        };
+
+        let mut backend = Self::with_store(store, &cfg.prefix);
+        backend.supports_metadata = supports_metadata;
         backend.cache_path = cache_path;
         if let Some(path) = &backend.cache_path {
             if let Ok(raw) = std::fs::read_to_string(path) {
@@ -179,6 +257,7 @@ impl S3Backend {
             prefix: prefix.trim_matches('/').to_string(),
             uploaded: Mutex::new(HashMap::new()),
             cache_path: None,
+            supports_metadata: true,
             pushed_manifests: Mutex::new(HashMap::new()),
             manifest_etags: Mutex::new(HashMap::new()),
             last_snapshot: Mutex::new(HashMap::new()),
@@ -329,6 +408,7 @@ impl S3Backend {
         root: &str,
         rel_path: &str,
         hash: &str,
+        local_size: u64,
         remote_size: Option<u64>,
     ) -> bool {
         let key = self.file_path(root, rel_path);
@@ -337,9 +417,18 @@ impl S3Backend {
         if self.uploaded.lock().unwrap().get(&key_str).map(String::as_str) == Some(hash) {
             return true;
         }
-        let Some(_size) = remote_size else {
+        let Some(size) = remote_size else {
             return false; // not in the bucket at all
         };
+        if !self.supports_metadata {
+            // No metadata stamp available (WebDAV): trust a size match for
+            // plain files; encrypted objects rely on the persistent cache.
+            let current = !hash.starts_with("e2e:") && size == local_size;
+            if current {
+                self.uploaded.lock().unwrap().insert(key_str, hash.to_string());
+            }
+            return current;
+        }
         // Same key exists: confirm via the stored hash metadata.
         let opts = GetOptions {
             head: true,
@@ -381,10 +470,15 @@ impl S3Backend {
         );
 
         let size = tokio::fs::metadata(path).await?.len();
-        if size < MULTIPART_THRESHOLD {
+        // Providers without metadata (WebDAV) also lack multipart: single put.
+        if size < MULTIPART_THRESHOLD || !self.supports_metadata {
             let data = tokio::fs::read(path).await?;
             let opts = PutOptions {
-                attributes,
+                attributes: if self.supports_metadata {
+                    attributes
+                } else {
+                    Attributes::new()
+                },
                 ..Default::default()
             };
             self.store
@@ -812,10 +906,10 @@ mod tests {
 
         // Unchanged content is detected as current (cache and, for a fresh
         // backend over the same store, via the blake3 metadata).
-        assert!(backend.file_is_current("Docs", "sub/hola.txt", "hash1", Some(5)).await);
+        assert!(backend.file_is_current("Docs", "sub/hola.txt", "hash1", 5, Some(5)).await);
         let fresh = S3Backend::with_store(store.clone(), "charlysync");
-        assert!(fresh.file_is_current("Docs", "sub/hola.txt", "hash1", Some(5)).await);
-        assert!(!fresh.file_is_current("Docs", "sub/hola.txt", "other", Some(5)).await);
+        assert!(fresh.file_is_current("Docs", "sub/hola.txt", "hash1", 5, Some(5)).await);
+        assert!(!fresh.file_is_current("Docs", "sub/hola.txt", "other", 5, Some(5)).await);
 
         // Download round-trips the bytes.
         let dest = dir.path().join("out.txt");

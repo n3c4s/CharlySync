@@ -168,19 +168,27 @@ pub fn run() {
                 }
                 // Bring the S3 relay online if it was configured previously.
                 if let Some(cfg) = p2p_engine.s3_config() {
-                    if let Ok(entry) = commands::s3_secret_entry(&cfg.access_key_id) {
-                        if let Ok(secret) = entry.get_password() {
-                            if let Err(e) = p2p_engine.configure_s3(&secret).await {
-                                tracing::warn!("s3 auto-configure failed: {e}");
-                            }
+                    let secret = commands::s3_secret_entry(&cfg.access_key_id)
+                        .and_then(|entry| entry.get_password())
+                        .ok();
+                    // GCS authenticates via its service-account file; other
+                    // providers require the stored secret.
+                    let secret = match secret {
+                        Some(s) => Some(s),
+                        None if cfg.provider == "gcs" => Some(String::new()),
+                        None => None,
+                    };
+                    if let Some(secret) = secret {
+                        if let Err(e) = p2p_engine.configure_s3(&secret).await {
+                            tracing::warn!("s3 auto-configure failed: {e}");
                         }
                     }
                 }
 
                 // Begin periodic synchronization. Local changes trigger a
                 // pass within ~2s via the dirty flag; the full remote poll
-                // runs each minute to keep provider transactions low.
-                p2p_engine.start_sync_loop(60);
+                // interval is user-configurable (cost control).
+                p2p_engine.start_sync_loop(p2p_engine.sync_interval());
             });
 
             app.manage(engine);
@@ -228,6 +236,8 @@ pub fn run() {
             commands::s3_list_trash,
             commands::s3_restore,
             commands::create_cloud_folder,
+            commands::get_sync_interval,
+            commands::set_sync_interval,
             commands::free_space,
             commands::e2e_status,
             commands::set_e2e_key,

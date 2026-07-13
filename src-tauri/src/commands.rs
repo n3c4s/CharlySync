@@ -174,11 +174,19 @@ pub async fn set_s3_config(
 
     let entry = s3_secret_entry(&config.access_key_id).map_err(err_string)?;
     let secret = if secret_access_key.is_empty() {
-        entry.get_password().map_err(|_| {
-            "No hay un Secret Access Key guardado para este Access Key ID; introdúcelo. / \
-             No stored Secret Access Key for this Access Key ID; please enter it."
-                .to_string()
-        })?
+        // Google Cloud authenticates via the service-account file, not a
+        // stored secret; every other provider needs one.
+        match entry.get_password() {
+            Ok(stored) => stored,
+            Err(_) if config.provider == "gcs" => String::new(),
+            Err(_) => {
+                return Err(
+                    "No hay un Secret guardado para esta credencial; introdúcelo. / \
+                     No stored secret for this credential; please enter it."
+                        .to_string(),
+                )
+            }
+        }
     } else {
         entry.set_password(&secret_access_key).map_err(err_string)?;
         secret_access_key
@@ -274,6 +282,18 @@ pub async fn free_space(engine: State<'_, Engine>, id: String) -> Result<u64, St
         let _ = (engine, id);
         Err("files on demand are only available on Windows".into())
     }
+}
+
+/// Seconds between full sync passes.
+#[tauri::command]
+pub fn get_sync_interval(engine: State<'_, Engine>) -> u64 {
+    engine.sync_interval()
+}
+
+/// Set the full-pass interval (cost control against paid providers).
+#[tauri::command]
+pub fn set_sync_interval(engine: State<'_, Engine>, secs: u64) -> Result<(), String> {
+    engine.set_sync_interval(secs.clamp(30, 24 * 3600)).map_err(err_string)
 }
 
 /// Whether an E2E master key is currently loaded.
