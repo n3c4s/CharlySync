@@ -94,7 +94,16 @@
     "decryptConfirmTitle": "Remove encryption from \"{{label}}\"?",
     "decryptConfirmMessage": "Contents will re-upload unencrypted and become readable to anyone with bucket access.",
     "encryptOnSuccess": "Encryption enabled; re-uploading on next sync",
-    "encryptOffSuccess": "Encryption disabled; re-uploading on next sync"
+    "encryptOffSuccess": "Encryption disabled; re-uploading on next sync",
+    "addOnDemand": "On demand",
+    "formTitleCloud": "Add on-demand folder (beta)",
+    "cloudHint": "Files from a bucket directory appear in Windows Explorer as placeholders and download automatically when opened. It mirrors the cloud: local changes are not synced back.",
+    "bucketDirLabel": "Bucket directory",
+    "bucketDirPlaceholder": "Choose a directory…",
+    "onDemand": "On demand",
+    "freeSpace": "Free up space",
+    "freeSpaceTitle": "Turn downloaded files back into cloud-only",
+    "freeSpaceSuccess": "{{count}} file(s) in \"{{label}}\" freed"
   },
   "devices": {
     "thisDevice": "This device",

@@ -57,6 +57,10 @@ pub struct FolderConfig {
     /// Whether contents are end-to-end encrypted in the S3 bucket.
     #[serde(default)]
     pub encrypted: bool,
+    /// Files-on-demand mirror of a bucket directory (Windows Cloud Files
+    /// placeholders); excluded from the regular scan/sync pipeline.
+    #[serde(default)]
+    pub on_demand: bool,
 }
 
 fn default_true() -> bool {

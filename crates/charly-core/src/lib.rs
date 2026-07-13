@@ -10,6 +10,7 @@
 //! - [`sync_engine`]: orchestrates diffing indexes and applying changes.
 //! - [`transport`]: P2P (iroh) and S3 (object_store) transports.
 
+pub mod cloud_files;
 pub mod config;
 pub mod crypto;
 pub mod engine;

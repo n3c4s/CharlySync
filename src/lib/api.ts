@@ -71,6 +71,11 @@ export const api = {
   setFolderEncrypted: (id: string, encrypted: boolean) =>
     invoke<void>("set_folder_encrypted", { id, encrypted }),
 
+  // Files on demand (Windows)
+  addOnDemandFolder: (bucketDir: string, localPath: string) =>
+    invoke<FolderConfig>("add_on_demand_folder", { bucketDir, localPath }),
+  freeSpace: (id: string) => invoke<number>("free_space", { id }),
+
   // Conflicts
   listConflicts: (folderId: string) =>
     invoke<ConflictEntry[]>("list_conflicts", { folderId }),

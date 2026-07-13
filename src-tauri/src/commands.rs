@@ -236,6 +236,47 @@ pub async fn s3_delete(
     engine.s3_delete_entry(&path, is_dir).await.map_err(err_string)
 }
 
+/// Create a files-on-demand folder: Windows Explorer placeholders that
+/// mirror a bucket directory and download when opened.
+#[tauri::command]
+pub async fn add_on_demand_folder(
+    engine: State<'_, Engine>,
+    bucket_dir: String,
+    local_path: String,
+) -> Result<FolderConfig, String> {
+    #[cfg(windows)]
+    {
+        let engine = engine.inner().clone();
+        engine
+            .add_on_demand_folder(bucket_dir, local_path.into())
+            .await
+            .map_err(err_string)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (engine, bucket_dir, local_path);
+        Err("files on demand are only available on Windows".into())
+    }
+}
+
+/// Dehydrate an on-demand folder's hydrated files ("free up space").
+#[tauri::command]
+pub async fn free_space(engine: State<'_, Engine>, id: String) -> Result<u64, String> {
+    #[cfg(windows)]
+    {
+        let engine = engine.inner().clone();
+        tauri::async_runtime::spawn_blocking(move || engine.free_space_folder(&id))
+            .await
+            .map_err(err_string)?
+            .map_err(err_string)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (engine, id);
+        Err("files on demand are only available on Windows".into())
+    }
+}
+
 /// Whether an E2E master key is currently loaded.
 #[tauri::command]
 pub fn e2e_status(engine: State<'_, Engine>) -> bool {

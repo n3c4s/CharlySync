@@ -1,5 +1,15 @@
 import { useEffect, useState } from "react";
-import { Folder, FolderPlus, Link2, Lock, LockOpen, RefreshCw, Trash2 } from "lucide-react";
+import {
+  Cloud,
+  Folder,
+  FolderPlus,
+  HardDriveDownload,
+  Link2,
+  Lock,
+  LockOpen,
+  RefreshCw,
+  Trash2,
+} from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { useStore } from "../store";
@@ -21,8 +31,10 @@ import { confirmAction } from "../lib/confirm";
 
 export function Folders() {
   const { t } = useTranslation();
-  const { folders, refreshFolders } = useStore();
-  const [mode, setMode] = useState<null | "new" | "link">(null);
+  const { folders, refreshFolders, s3Online } = useStore();
+  const [mode, setMode] = useState<null | "new" | "link" | "cloud">(null);
+  const [cloudDirs, setCloudDirs] = useState<string[]>([]);
+  const [bucketDir, setBucketDir] = useState("");
   const [path, setPath] = useState("");
   const [label, setLabel] = useState("");
   const [linkId, setLinkId] = useState("");
@@ -89,10 +101,46 @@ export function Folders() {
     setPath("");
     setLabel("");
     setLinkId("");
+    setBucketDir("");
     setError(null);
   };
 
+  const openCloudMode = async () => {
+    setMode("cloud");
+    try {
+      const listing = await api.s3Browse("");
+      setCloudDirs(listing.dirs);
+    } catch (e) {
+      setError(String(e));
+    }
+  };
+
+  const freeSpace = async (id: string, folderLabel: string) => {
+    try {
+      const freed = await api.freeSpace(id);
+      toast.success(t("folders.freeSpaceSuccess", { count: freed, label: folderLabel }));
+    } catch (e) {
+      toast.error(String(e));
+    }
+  };
+
   const submit = async () => {
+    if (mode === "cloud") {
+      if (!path || !bucketDir) return;
+      setBusy(true);
+      setError(null);
+      try {
+        await api.addOnDemandFolder(bucketDir, path);
+        await refreshFolders();
+        toast.success(t("folders.addSuccess", { label: bucketDir }));
+        reset();
+      } catch (e) {
+        setError(String(e));
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
     if (!path || !label) return;
     setBusy(true);
     setError(null);
@@ -163,6 +211,11 @@ export function Folders() {
         subtitle={t("folders.subtitle")}
         action={
           <div className="flex gap-2">
+            {s3Online && (
+              <Button variant="ghost" onClick={openCloudMode}>
+                <Cloud size={15} /> {t("folders.addOnDemand")}
+              </Button>
+            )}
             <Button variant="ghost" onClick={() => setMode("link")}>
               <Link2 size={15} /> {t("folders.link")}
             </Button>
@@ -176,8 +229,38 @@ export function Folders() {
       {mode && (
         <Card className="space-y-3 p-4">
           <p className="text-sm font-medium text-slate-700 dark:text-slate-200">
-            {mode === "link" ? t("folders.formTitleLink") : t("folders.formTitleNew")}
+            {mode === "link"
+              ? t("folders.formTitleLink")
+              : mode === "cloud"
+                ? t("folders.formTitleCloud")
+                : t("folders.formTitleNew")}
           </p>
+          {mode === "cloud" && (
+            <>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                {t("folders.cloudHint")}
+              </p>
+              <div>
+                <label className="mb-1 block text-xs text-slate-500 dark:text-slate-400">
+                  {t("folders.bucketDirLabel")}
+                </label>
+                <select
+                  value={bucketDir}
+                  onChange={(e) => setBucketDir(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                >
+                  <option value="">{t("folders.bucketDirPlaceholder")}</option>
+                  {cloudDirs
+                    .filter((d) => !folders.some((f) => f.label === d && !f.on_demand))
+                    .map((d) => (
+                      <option key={d} value={d}>
+                        {d}
+                      </option>
+                    ))}
+                </select>
+              </div>
+            </>
+          )}
           {mode === "link" && (
             <div>
               <label className="mb-1 block text-xs text-slate-500 dark:text-slate-400">
@@ -205,16 +288,18 @@ export function Folders() {
               </Button>
             </div>
           </div>
-          <div>
-            <label className="mb-1 block text-xs text-slate-500 dark:text-slate-400">
-              {t("folders.nameLabel")}
-            </label>
-            <Input
-              value={label}
-              onChange={(e) => setLabel(e.target.value)}
-              placeholder={t("folders.namePlaceholder")}
-            />
-          </div>
+          {mode !== "cloud" && (
+            <div>
+              <label className="mb-1 block text-xs text-slate-500 dark:text-slate-400">
+                {t("folders.nameLabel")}
+              </label>
+              <Input
+                value={label}
+                onChange={(e) => setLabel(e.target.value)}
+                placeholder={t("folders.namePlaceholder")}
+              />
+            </div>
+          )}
           {error && <p className="text-xs text-rose-500 dark:text-rose-400">{error}</p>}
           <div className="flex justify-end gap-2">
             <Button variant="ghost" onClick={reset}>
@@ -222,7 +307,13 @@ export function Folders() {
             </Button>
             <Button
               onClick={submit}
-              disabled={busy || !path || !label || (mode === "link" && !linkId.trim())}
+              disabled={
+                busy ||
+                !path ||
+                (mode === "cloud"
+                  ? !bucketDir
+                  : !label || (mode === "link" && !linkId.trim()))
+              }
             >
               {busy ? t("common.saving") : t("common.save")}
             </Button>
@@ -267,6 +358,11 @@ export function Folders() {
                         <Lock size={11} /> {t("folders.encrypted")}
                       </Badge>
                     )}
+                    {f.on_demand && (
+                      <Badge tone="indigo">
+                        <Cloud size={11} /> {t("folders.onDemand")}
+                      </Badge>
+                    )}
                   </div>
                   <p className="mt-1 truncate text-xs text-slate-500 dark:text-slate-500">
                     {f.path}
@@ -294,16 +390,28 @@ export function Folders() {
                     onChange={(next) => toggleEnabled(f.id, next)}
                     label={f.enabled ? t("folders.toggleOn") : t("folders.toggleOff")}
                   />
-                  <Button
-                    variant={f.encrypted ? "subtle" : "ghost"}
-                    onClick={() => toggleEncrypted(f)}
-                    title={f.encrypted ? t("folders.encryptOff") : t("folders.encryptOn")}
-                  >
-                    {f.encrypted ? <Lock size={14} /> : <LockOpen size={14} />}
-                  </Button>
-                  <Button variant="ghost" onClick={() => scan(f.id)} title={t("folders.scanTitle")}>
-                    <RefreshCw size={14} />
-                  </Button>
+                  {f.on_demand ? (
+                    <Button
+                      variant="ghost"
+                      onClick={() => freeSpace(f.id, f.label)}
+                      title={t("folders.freeSpaceTitle")}
+                    >
+                      <HardDriveDownload size={14} /> {t("folders.freeSpace")}
+                    </Button>
+                  ) : (
+                    <>
+                      <Button
+                        variant={f.encrypted ? "subtle" : "ghost"}
+                        onClick={() => toggleEncrypted(f)}
+                        title={f.encrypted ? t("folders.encryptOff") : t("folders.encryptOn")}
+                      >
+                        {f.encrypted ? <Lock size={14} /> : <LockOpen size={14} />}
+                      </Button>
+                      <Button variant="ghost" onClick={() => scan(f.id)} title={t("folders.scanTitle")}>
+                        <RefreshCw size={14} />
+                      </Button>
+                    </>
+                  )}
                   <Button variant="danger" onClick={() => remove(f.id, f.label)}>
                     <Trash2 size={14} />
                   </Button>

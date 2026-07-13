@@ -94,7 +94,16 @@
     "decryptConfirmTitle": "¿Quitar el cifrado de \"{{label}}\"?",
     "decryptConfirmMessage": "El contenido se resubirá sin cifrar y volverá a ser legible para cualquiera con acceso al bucket.",
     "encryptOnSuccess": "Cifrado activado; se resubirá en la próxima sincronización",
-    "encryptOffSuccess": "Cifrado desactivado; se resubirá en la próxima sincronización"
+    "encryptOffSuccess": "Cifrado desactivado; se resubirá en la próxima sincronización",
+    "addOnDemand": "Bajo demanda",
+    "formTitleCloud": "Añadir carpeta bajo demanda (beta)",
+    "cloudHint": "Los archivos de una carpeta del bucket aparecen en el Explorador de Windows como marcadores y se descargan solos al abrirlos. Es un espejo de la nube: no sincroniza cambios locales.",
+    "bucketDirLabel": "Carpeta del bucket",
+    "bucketDirPlaceholder": "Elige una carpeta…",
+    "onDemand": "Bajo demanda",
+    "freeSpace": "Liberar espacio",
+    "freeSpaceTitle": "Convertir los archivos descargados en solo-nube",
+    "freeSpaceSuccess": "{{count}} archivo(s) de \"{{label}}\" liberados"
   },
   "devices": {
     "thisDevice": "Este dispositivo",

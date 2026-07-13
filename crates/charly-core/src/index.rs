@@ -316,6 +316,17 @@ pub fn scan_folder(root: impl AsRef<Path>) -> Result<Vec<FileMeta>> {
         if is_ignored(path) {
             continue;
         }
+        // Never read cloud placeholders (OneDrive, our own on-demand
+        // mounts…): hashing one would trigger its download.
+        #[cfg(windows)]
+        {
+            if let Ok(meta) = entry.metadata() {
+                let attrs = std::os::windows::fs::MetadataExt::file_attributes(&meta);
+                if crate::cloud_files::is_dehydrated_placeholder(attrs) {
+                    continue;
+                }
+            }
+        }
         let rel_path = match relative_path(root, path) {
             Some(p) => p,
             None => continue,

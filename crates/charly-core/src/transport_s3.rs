@@ -472,6 +472,28 @@ impl S3Backend {
         }
     }
 
+    /// Stream an object's bytes to `sink` chunk by chunk (used by the
+    /// files-on-demand hydration path, which writes into a placeholder).
+    pub async fn stream_file(
+        &self,
+        root: &str,
+        rel_path: &str,
+        sink: &mut (dyn FnMut(&[u8]) -> Result<()> + Send),
+    ) -> Result<()> {
+        let key = self.file_path(root, rel_path);
+        let res = self
+            .store
+            .get(&key)
+            .await
+            .map_err(|e| map_err("get_file", e))?;
+        let mut stream = res.into_stream();
+        while let Some(chunk) = stream.next().await {
+            let chunk = chunk.map_err(|e| map_err("read_file", e))?;
+            sink(&chunk)?;
+        }
+        Ok(())
+    }
+
     /// Download a file into `dest` (atomically). Returns `false` if absent.
     pub async fn get_file_to(
         &self,

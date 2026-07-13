@@ -48,6 +48,9 @@ struct EngineInner {
     /// Folders whose last content push completed without errors; combined
     /// with an unchanged manifest this lets a pass skip all remote calls.
     clean_push: Mutex<std::collections::HashSet<String>>,
+    /// Active files-on-demand mounts, by folder id.
+    #[cfg(windows)]
+    mounts: Mutex<std::collections::HashMap<String, crate::cloud_files::OnDemandMount>>,
     /// Per-folder timestamp (ms) of the last completed sync pass.
     last_synced: Mutex<std::collections::HashMap<String, i64>>,
 }
@@ -248,6 +251,8 @@ impl Engine {
                 dirty: std::sync::atomic::AtomicBool::new(false),
                 e2e: Mutex::new(None),
                 clean_push: Mutex::new(std::collections::HashSet::new()),
+                #[cfg(windows)]
+                mounts: Mutex::new(std::collections::HashMap::new()),
                 last_synced: Mutex::new(std::collections::HashMap::new()),
             }),
         })
@@ -366,6 +371,7 @@ impl Engine {
             path: path.into(),
             enabled: true,
             encrypted: false,
+            on_demand: false,
         };
         {
             let mut state = self.state_mut();
@@ -393,6 +399,7 @@ impl Engine {
             path: path.into(),
             enabled: true,
             encrypted: false,
+            on_demand: false,
         };
         {
             let mut state = self.state_mut();
@@ -411,11 +418,18 @@ impl Engine {
     }
 
     /// Remove a folder from the configuration by id and restart watching.
+    /// For on-demand folders, also disconnects and unregisters the mount.
     pub fn remove_folder(&self, id: &str) -> Result<()> {
         {
             let mut state = self.state_mut();
             state.config.folders.retain(|f| f.id != id);
             self.persist_config(&state)?;
+        }
+        #[cfg(windows)]
+        if let Some(mount) = self.inner.mounts.lock().unwrap().remove(id) {
+            if let Err(e) = mount.unregister() {
+                tracing::warn!("sync root unregister failed: {e}");
+            }
         }
         self.restart_watching()
     }
@@ -535,7 +549,7 @@ impl Engine {
     /// Reconcile every enabled folder.
     pub fn scan_all(&self) -> Result<()> {
         for folder in self.folders() {
-            if !folder.enabled {
+            if !folder.enabled || folder.on_demand {
                 continue;
             }
             if let Err(e) = self.reconcile_folder(&folder.id) {
@@ -553,7 +567,7 @@ impl Engine {
         let targets: Vec<WatchTarget> = self
             .folders()
             .into_iter()
-            .filter(|f| f.enabled && f.path.exists())
+            .filter(|f| f.enabled && !f.on_demand && f.path.exists())
             .map(|f| WatchTarget {
                 folder_id: f.id,
                 root: f.path,
@@ -870,7 +884,7 @@ impl Engine {
         let folders: Vec<String> = self
             .folders()
             .into_iter()
-            .filter(|f| f.enabled)
+            .filter(|f| f.enabled && !f.on_demand)
             .map(|f| f.id)
             .collect();
 
@@ -896,6 +910,8 @@ impl Engine {
                     Err(e) => tracing::warn!("s3 sync of {folder_id} failed: {e}"),
                 }
             }
+            #[cfg(windows)]
+            self.refresh_on_demand().await;
         }
 
         Ok(())
@@ -943,12 +959,130 @@ impl Engine {
             level: "info".into(),
             message: format!("S3 relay online: bucket {}", cfg.bucket),
         });
+        #[cfg(windows)]
+        self.mount_all_on_demand().await;
         Ok(())
     }
 
-    /// Deactivate the S3 backend.
+    /// Deactivate the S3 backend (and any files-on-demand mounts, which
+    /// cannot hydrate without it).
     pub fn disable_s3(&self) {
         *self.inner.s3.lock().unwrap() = None;
+        #[cfg(windows)]
+        self.inner.mounts.lock().unwrap().clear();
+    }
+
+    /// Create a files-on-demand folder: a local mirror of `bucket_dir`
+    /// (a top-level directory under `folders/` in the bucket) whose files
+    /// appear as Windows Explorer placeholders and download when opened.
+    #[cfg(windows)]
+    pub async fn add_on_demand_folder(
+        &self,
+        bucket_dir: String,
+        local_path: std::path::PathBuf,
+    ) -> Result<FolderConfig> {
+        if self.s3_backend().is_none() {
+            return Err(CoreError::Config("S3 relay is not connected".into()));
+        }
+        let bucket_dir = bucket_dir.trim_matches('/').to_string();
+        if bucket_dir.is_empty() || bucket_dir.contains('/') {
+            return Err(CoreError::Config("invalid bucket directory".into()));
+        }
+        // An on-demand mirror of a folder this device also syncs would fight
+        // the sync engine over the same tree.
+        if self.folders().iter().any(|f| f.label == bucket_dir && !f.on_demand) {
+            return Err(CoreError::Config(
+                "this bucket directory belongs to a synced folder on this device".into(),
+            ));
+        }
+
+        let folder = FolderConfig {
+            id: random_id(),
+            label: bucket_dir,
+            path: local_path,
+            enabled: true,
+            encrypted: false,
+            on_demand: true,
+        };
+        {
+            let mut state = self.state_mut();
+            state.config.folders.push(folder.clone());
+            self.persist_config(&state)?;
+        }
+        self.mount_on_demand(&folder)?;
+        self.refresh_on_demand().await;
+        Ok(folder)
+    }
+
+    /// Register + connect the Cloud Files sync root for one folder.
+    #[cfg(windows)]
+    fn mount_on_demand(&self, folder: &FolderConfig) -> Result<()> {
+        let backend = self
+            .s3_backend()
+            .ok_or_else(|| CoreError::Config("S3 relay is not connected".into()))?;
+        let mount = crate::cloud_files::mount(
+            backend,
+            &folder.label,
+            &folder.path,
+            tokio::runtime::Handle::current(),
+        )?;
+        self.inner
+            .mounts
+            .lock()
+            .unwrap()
+            .insert(folder.id.clone(), mount);
+        Ok(())
+    }
+
+    /// Mount every configured on-demand folder (called after S3 connects).
+    #[cfg(windows)]
+    pub async fn mount_all_on_demand(&self) {
+        for folder in self.folders().into_iter().filter(|f| f.on_demand && f.enabled) {
+            if self.inner.mounts.lock().unwrap().contains_key(&folder.id) {
+                continue;
+            }
+            if let Err(e) = self.mount_on_demand(&folder) {
+                self.emit(EngineEvent::Log {
+                    level: "error".into(),
+                    message: format!("on-demand mount of '{}' failed: {e}", folder.label),
+                });
+            }
+        }
+        self.refresh_on_demand().await;
+    }
+
+    /// Refresh placeholders of every mounted on-demand folder from the
+    /// bucket listing (new remote files appear, vanished placeholders go).
+    #[cfg(windows)]
+    pub async fn refresh_on_demand(&self) {
+        let Some(backend) = self.s3_backend() else { return };
+        let targets: Vec<(String, std::path::PathBuf)> = self
+            .folders()
+            .into_iter()
+            .filter(|f| f.on_demand && f.enabled)
+            .map(|f| (f.label, f.path))
+            .collect();
+        for (label, path) in targets {
+            match crate::cloud_files::refresh_placeholders(&backend, &label, &path).await {
+                Ok((created, removed)) if created + removed > 0 => {
+                    tracing::info!("on-demand '{label}': +{created} placeholders, -{removed}");
+                }
+                Ok(_) => {}
+                Err(e) => tracing::warn!("on-demand refresh of '{label}' failed: {e}"),
+            }
+        }
+    }
+
+    /// Dehydrate all hydrated files of an on-demand folder ("free space").
+    /// Returns the number of files freed.
+    #[cfg(windows)]
+    pub fn free_space_folder(&self, folder_id: &str) -> Result<u64> {
+        let folder = self
+            .folders()
+            .into_iter()
+            .find(|f| f.id == folder_id && f.on_demand)
+            .ok_or_else(|| CoreError::Config("not an on-demand folder".into()))?;
+        crate::cloud_files::free_space(&folder.path)
     }
 
     /// Browse one directory level of the bucket's content tree (the in-app
