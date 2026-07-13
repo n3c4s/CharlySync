@@ -46,6 +46,12 @@
     "sync": "Sincronizar"
   },
   "dashboard": {
+    "heroSafe": "Todo está seguro",
+    "heroSafeSub": "{{folders}} carpetas sincronizadas · {{connections}} conexión(es) activa(s)",
+    "heroSyncing": "Sincronizando…",
+    "heroAttention": "Algo necesita tu atención",
+    "heroOffline": "Sin conexión",
+    "heroOfflineSub": "Ningún transporte activo. Revisa tus conexiones en Ajustes.",
     "statFolders": "Carpetas",
     "statFiles": "Archivos / Tamaño",
     "statDevices": "Dispositivos",

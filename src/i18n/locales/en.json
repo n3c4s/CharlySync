@@ -46,6 +46,12 @@
     "sync": "Sync"
   },
   "dashboard": {
+    "heroSafe": "Everything is safe",
+    "heroSafeSub": "{{folders}} folders synced · {{connections}} active connection(s)",
+    "heroSyncing": "Syncing…",
+    "heroAttention": "Something needs your attention",
+    "heroOffline": "Offline",
+    "heroOfflineSub": "No transport is active. Check your connections in Settings.",
     "statFolders": "Folders",
     "statFiles": "Files / Size",
     "statDevices": "Devices",

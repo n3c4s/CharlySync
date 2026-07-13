@@ -1,12 +1,10 @@
 import {
   Cloud,
-  FolderSync,
   LayoutDashboard,
   Folder,
   MonitorSmartphone,
   GitMerge,
   Settings,
-  Globe,
   Sun,
   Moon,
 } from "lucide-react";
@@ -40,87 +38,86 @@ export function Sidebar({
   const { language, setLanguage } = useUiLanguage();
 
   const items: { id: View; label: string; icon: ReactNode }[] = [
-    { id: "dashboard", label: t("sidebar.nav.dashboard"), icon: <LayoutDashboard size={18} /> },
-    { id: "folders", label: t("sidebar.nav.folders"), icon: <Folder size={18} /> },
-    { id: "devices", label: t("sidebar.nav.devices"), icon: <MonitorSmartphone size={18} /> },
-    { id: "explorer", label: t("sidebar.nav.explorer"), icon: <Cloud size={18} /> },
-    { id: "conflicts", label: t("sidebar.nav.conflicts"), icon: <GitMerge size={18} /> },
-    { id: "settings", label: t("sidebar.nav.settings"), icon: <Settings size={18} /> },
+    { id: "dashboard", label: t("sidebar.nav.dashboard"), icon: <LayoutDashboard size={16} /> },
+    { id: "folders", label: t("sidebar.nav.folders"), icon: <Folder size={16} /> },
+    { id: "explorer", label: t("sidebar.nav.explorer"), icon: <Cloud size={16} /> },
+    { id: "devices", label: t("sidebar.nav.devices"), icon: <MonitorSmartphone size={16} /> },
+    { id: "conflicts", label: t("sidebar.nav.conflicts"), icon: <GitMerge size={16} /> },
   ];
 
+  const itemClass = (active: boolean) =>
+    `flex w-full items-center gap-2.5 rounded-md px-2.5 py-[7px] text-[13px] transition-colors ${
+      active
+        ? "bg-white/10 font-medium text-white"
+        : "text-zinc-400 hover:bg-white/5 hover:text-zinc-100"
+    }`;
+
   return (
-    <aside className="flex w-60 shrink-0 flex-col border-r border-slate-200 bg-slate-50/80 dark:border-slate-800 dark:bg-slate-950/80">
-      <div className="flex items-center gap-2.5 px-5 py-5">
-        <div className="grid h-9 w-9 place-items-center rounded-lg bg-indigo-500 text-white">
-          <FolderSync size={20} />
+    <aside className="flex w-52 shrink-0 flex-col border-r border-black/40 bg-zinc-950 text-zinc-100">
+      <div className="flex items-center gap-2.5 px-4 pb-4 pt-5">
+        {/* The black pixel. */}
+        <div className="grid h-8 w-8 place-items-center rounded-[7px] bg-gradient-to-br from-zinc-700 to-zinc-900 ring-1 ring-white/15">
+          <div className="h-2.5 w-2.5 rounded-[3px] bg-indigo-400" />
         </div>
-        <div>
-          <p className="text-sm font-semibold tracking-tight text-slate-900 dark:text-slate-100">
-            Blackpixel Sync
-          </p>
-          <p className="text-[11px] text-slate-500 dark:text-slate-500">{t("sidebar.tagline")}</p>
+        <div className="leading-tight">
+          <p className="text-[13px] font-semibold tracking-tight text-white">Blackpixel</p>
+          <p className="text-[11px] font-medium tracking-wide text-zinc-500">SYNC</p>
         </div>
       </div>
 
-      <nav className="flex-1 space-y-1 px-3">
+      <nav className="flex-1 space-y-0.5 px-2.5">
         {items.map((item) => (
-          <button
-            key={item.id}
-            onClick={() => onChange(item.id)}
-            className={`flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
-              view === item.id
-                ? "bg-indigo-500/15 text-indigo-600 ring-1 ring-indigo-500/30 dark:text-indigo-200"
-                : "text-slate-500 hover:bg-slate-200/60 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800/60 dark:hover:text-slate-200"
-            }`}
-          >
-            {item.icon}
+          <button key={item.id} onClick={() => onChange(item.id)} className={itemClass(view === item.id)}>
+            <span className={view === item.id ? "text-indigo-400" : ""}>{item.icon}</span>
             {item.label}
           </button>
         ))}
       </nav>
 
-      <div className="space-y-2 border-t border-slate-200 px-3 py-3 dark:border-slate-800">
-        <div className="flex items-center gap-1.5 px-2">
-          <button
-            onClick={() => setLanguage("es")}
-            className={`flex-1 rounded-md px-2 py-1 text-xs font-medium transition-colors ${
-              language === "es"
-                ? "bg-indigo-500/15 text-indigo-600 dark:text-indigo-200"
-                : "text-slate-500 hover:bg-slate-200/60 dark:text-slate-400 dark:hover:bg-slate-800/60"
-            }`}
-          >
-            ES
-          </button>
-          <button
-            onClick={() => setLanguage("en")}
-            className={`flex-1 rounded-md px-2 py-1 text-xs font-medium transition-colors ${
-              language === "en"
-                ? "bg-indigo-500/15 text-indigo-600 dark:text-indigo-200"
-                : "text-slate-500 hover:bg-slate-200/60 dark:text-slate-400 dark:hover:bg-slate-800/60"
-            }`}
-          >
-            EN
-          </button>
+      <div className="space-y-0.5 px-2.5 pb-2">
+        <button onClick={() => onChange("settings")} className={itemClass(view === "settings")}>
+          <span className={view === "settings" ? "text-indigo-400" : ""}>
+            <Settings size={16} />
+          </span>
+          {t("sidebar.nav.settings")}
+        </button>
+      </div>
+
+      <div className="border-t border-white/10 px-4 py-3">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-0.5 text-[11px] font-medium">
+            <button
+              onClick={() => setLanguage("es")}
+              className={`rounded px-1.5 py-0.5 ${
+                language === "es" ? "bg-white/10 text-white" : "text-zinc-500 hover:text-zinc-300"
+              }`}
+            >
+              ES
+            </button>
+            <button
+              onClick={() => setLanguage("en")}
+              className={`rounded px-1.5 py-0.5 ${
+                language === "en" ? "bg-white/10 text-white" : "text-zinc-500 hover:text-zinc-300"
+              }`}
+            >
+              EN
+            </button>
+          </div>
           <button
             onClick={toggleTheme}
             title={theme === "dark" ? t("sidebar.themeLight") : t("sidebar.themeDark")}
-            className="rounded-md p-1.5 text-slate-500 hover:bg-slate-200/60 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800/60 dark:hover:text-slate-100"
+            className="rounded p-1 text-zinc-500 hover:bg-white/5 hover:text-zinc-200"
           >
-            {theme === "dark" ? <Sun size={15} /> : <Moon size={15} />}
+            {theme === "dark" ? <Sun size={14} /> : <Moon size={14} />}
           </button>
         </div>
-
         <button
           onClick={() => openUrl(WEBSITE_URL)}
-          className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-xs font-medium text-slate-500 transition-colors hover:bg-slate-200/60 hover:text-indigo-600 dark:text-slate-400 dark:hover:bg-slate-800/60 dark:hover:text-indigo-200"
+          className="mt-1.5 block text-[11px] text-zinc-600 transition-colors hover:text-indigo-400"
           title={t("sidebar.websiteTitle")}
         >
-          <Globe size={15} />
-          {t("sidebar.website")}
+          blackpixel.one · {t("sidebar.coreVersion", { version: coreVersion || "…" })}
         </button>
-        <p className="px-2 text-[11px] text-slate-400 dark:text-slate-600">
-          {t("sidebar.coreVersion", { version: coreVersion || "…" })}
-        </p>
       </div>
     </aside>
   );

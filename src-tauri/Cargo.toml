@@ -1,6 +1,6 @@
 [package]
 name = "charlysync"
-version = "0.9.0"
+version = "0.9.1"
 description = "CharlySync - P2P + S3 file synchronization"
 authors = ["CharlySync"]
 edition = "2021"

@@ -1,4 +1,14 @@
-import { Folder, HardDrive, MonitorSmartphone, Activity, ArrowUpDown } from "lucide-react";
+import {
+  Folder,
+  HardDrive,
+  MonitorSmartphone,
+  Activity,
+  ArrowUpDown,
+  CheckCircle2,
+  AlertTriangle,
+  RefreshCw,
+  CloudOff,
+} from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useStore } from "../store";
 import { Card } from "../components/ui";
@@ -41,12 +51,60 @@ export function Dashboard() {
     syncHistory,
     sessionUploaded,
     sessionDownloaded,
+    progress,
+    remotes,
   } = useStore();
   const totalBytes = folders.reduce((acc, f) => acc + f.stats.total_bytes, 0);
   const totalFiles = folders.reduce((acc, f) => acc + f.stats.file_count, 0);
 
+  // Overall health: syncing > recent errors > offline > safe.
+  const recentError = logs.find(
+    (l) => l.level === "error" && Date.now() - l.ts < 10 * 60_000,
+  );
+  const hero = progress
+    ? {
+        icon: <RefreshCw size={26} className="animate-spin" />,
+        tone: "text-indigo-500 bg-indigo-500/10",
+        title: t("dashboard.heroSyncing"),
+        sub: progress.current_file,
+      }
+    : recentError
+      ? {
+          icon: <AlertTriangle size={26} />,
+          tone: "text-amber-500 bg-amber-500/10",
+          title: t("dashboard.heroAttention"),
+          sub: recentError.message,
+        }
+      : !s3Online && !p2pOnline
+        ? {
+            icon: <CloudOff size={26} />,
+            tone: "text-slate-400 bg-slate-400/10",
+            title: t("dashboard.heroOffline"),
+            sub: t("dashboard.heroOfflineSub"),
+          }
+        : {
+            icon: <CheckCircle2 size={26} />,
+            tone: "text-emerald-500 bg-emerald-500/10",
+            title: t("dashboard.heroSafe"),
+            sub: t("dashboard.heroSafeSub", {
+              folders: folders.length,
+              connections: remotes.filter((r) => r.connected).length,
+            }),
+          };
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
+      <Card className="flex items-center gap-4 p-5">
+        <div className={`grid h-14 w-14 shrink-0 place-items-center rounded-full ${hero.tone}`}>
+          {hero.icon}
+        </div>
+        <div className="min-w-0">
+          <p className="text-lg font-semibold tracking-tight text-slate-900 dark:text-slate-100">
+            {hero.title}
+          </p>
+          <p className="truncate text-[13px] text-slate-500 dark:text-slate-400">{hero.sub}</p>
+        </div>
+      </Card>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Stat icon={<Folder size={20} />} label={t("dashboard.statFolders")} value={`${folders.length}`} />
         <Stat

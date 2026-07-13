@@ -35,12 +35,12 @@ function App() {
   }, [init]);
 
   return (
-    <div className="flex h-full bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
+    <div className="flex h-full bg-slate-100 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
       <Sidebar view={view} onChange={setView} coreVersion={coreVersion} />
       <div className="flex min-w-0 flex-1 flex-col">
         <Header />
         <SyncProgressBar />
-        <main className="flex-1 overflow-y-auto px-6 py-6">
+        <main className="flex-1 overflow-y-auto px-6 py-5">
           {!ready ? (
             <div className="mx-auto max-w-4xl">
               <LoadingSkeleton />
