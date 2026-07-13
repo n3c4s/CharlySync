@@ -88,6 +88,12 @@ pub fn decide(local: Option<&IndexedFile>, remote: &IndexedFile) -> SyncDecision
         // True conflict: resolve by last-writer-wins, preserving the loser.
         Causality::Concurrent => {
             let version = merged(&local.version, &remote.version);
+            // Identical content on both sides (e.g. the same folder copied to
+            // two machines before linking): no download, no conflict copy —
+            // just adopt the merged version.
+            if !local.deleted && !remote.deleted && local.hash == remote.hash {
+                return SyncDecision::LocalWins { version };
+            }
             if remote_wins(local, remote) {
                 if remote.deleted {
                     SyncDecision::ConflictDelete { version }
@@ -178,6 +184,19 @@ mod tests {
         let remote = file("b", 1, "remotecontent", 20, false);
         match decide(Some(&local), &remote) {
             SyncDecision::LocalWins { version } => {
+                assert!(version.dominates(&remote.version));
+            }
+            other => panic!("expected LocalWins, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn concurrent_identical_content_merges_without_fetch() {
+        let local = file("a", 1, "same", 10, false);
+        let remote = file("b", 1, "same", 20, false);
+        match decide(Some(&local), &remote) {
+            SyncDecision::LocalWins { version } => {
+                assert!(version.dominates(&local.version));
                 assert!(version.dominates(&remote.version));
             }
             other => panic!("expected LocalWins, got {other:?}"),

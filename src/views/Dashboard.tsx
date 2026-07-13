@@ -1,4 +1,4 @@
-import { Folder, HardDrive, MonitorSmartphone, Activity } from "lucide-react";
+import { Folder, HardDrive, MonitorSmartphone, Activity, ArrowUpDown } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useStore } from "../store";
 import { Card } from "../components/ui";
@@ -32,7 +32,16 @@ function Stat({
 
 export function Dashboard() {
   const { t } = useTranslation();
-  const { folders, peers, logs, p2pOnline, s3Online, syncHistory } = useStore();
+  const {
+    folders,
+    peers,
+    logs,
+    p2pOnline,
+    s3Online,
+    syncHistory,
+    sessionUploaded,
+    sessionDownloaded,
+  } = useStore();
   const totalBytes = folders.reduce((acc, f) => acc + f.stats.total_bytes, 0);
   const totalFiles = folders.reduce((acc, f) => acc + f.stats.file_count, 0);
 
@@ -55,6 +64,23 @@ export function Dashboard() {
           label={t("dashboard.statTransports")}
           value={`${p2pOnline ? "P2P" : "—"} / ${s3Online ? "S3" : "—"}`}
         />
+        <div className="sm:col-span-2 lg:col-span-4">
+          <Card className="flex items-center gap-3 p-4">
+            <div className="grid h-10 w-10 place-items-center rounded-lg bg-slate-100 text-indigo-500 dark:bg-slate-800 dark:text-indigo-300">
+              <ArrowUpDown size={20} />
+            </div>
+            <div>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                {t("dashboard.statTraffic")}
+              </p>
+              <p className="text-lg font-semibold text-slate-900 dark:text-slate-100">
+                ↑ {formatBytes(sessionUploaded)}{" "}
+                <span className="mx-1 text-slate-300 dark:text-slate-700">·</span> ↓{" "}
+                {formatBytes(sessionDownloaded)}
+              </p>
+            </div>
+          </Card>
+        </div>
       </div>
 
       <Card className="p-5">

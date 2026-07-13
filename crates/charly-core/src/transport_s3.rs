@@ -86,15 +86,27 @@ pub struct S3Listing {
     pub files: Vec<S3File>,
 }
 
+/// Minimum interval between version snapshots of the same file, so files
+/// that churn (autosaves, live project files) don't spam the history area.
+const SNAPSHOT_COOLDOWN_MS: i64 = 10 * 60 * 1000;
+
 /// A handle to the configured object store plus the key prefix.
 pub struct S3Backend {
     store: Arc<dyn ObjectStore>,
     prefix: String,
     /// Cache of object key -> BLAKE3 hash confirmed present in the bucket,
-    /// so the periodic sync loop skips network checks for unchanged files.
+    /// so sync passes skip network checks for unchanged files. Persisted to
+    /// `cache_path` so app restarts don't re-verify (HEAD) every file —
+    /// those checks are billed as download transactions by providers.
     uploaded: Mutex<HashMap<String, String>>,
+    cache_path: Option<std::path::PathBuf>,
     /// Cache of manifest path -> hash of the last body we pushed.
     pushed_manifests: Mutex<HashMap<String, String>>,
+    /// Cache of manifest path -> etag last seen, so unchanged manifests are
+    /// not re-downloaded on every pull pass.
+    manifest_etags: Mutex<HashMap<String, String>>,
+    /// Per-path timestamp of the last version snapshot (cooldown).
+    last_snapshot: Mutex<HashMap<String, i64>>,
 }
 
 fn map_err(context: &str, e: impl std::fmt::Display) -> CoreError {
@@ -104,7 +116,11 @@ fn map_err(context: &str, e: impl std::fmt::Display) -> CoreError {
 impl S3Backend {
     /// Build an S3 backend from configuration and the secret access key
     /// (which is supplied separately, never persisted in the config file).
-    pub fn new(cfg: &S3Config, secret_access_key: &str) -> Result<Self> {
+    pub fn new(
+        cfg: &S3Config,
+        secret_access_key: &str,
+        cache_path: Option<std::path::PathBuf>,
+    ) -> Result<Self> {
         let mut builder = AmazonS3Builder::new()
             .with_bucket_name(&cfg.bucket)
             .with_region(&cfg.region)
@@ -127,7 +143,26 @@ impl S3Backend {
         }
 
         let store = builder.build().map_err(|e| map_err("build", e))?;
-        Ok(Self::with_store(Arc::new(store), &cfg.prefix))
+        let mut backend = Self::with_store(Arc::new(store), &cfg.prefix);
+        backend.cache_path = cache_path;
+        if let Some(path) = &backend.cache_path {
+            if let Ok(raw) = std::fs::read_to_string(path) {
+                if let Ok(map) = serde_json::from_str::<HashMap<String, String>>(&raw) {
+                    *backend.uploaded.lock().unwrap() = map;
+                }
+            }
+        }
+        Ok(backend)
+    }
+
+    /// Persist the uploaded-state cache so the next launch trusts it instead
+    /// of re-verifying every object over the network.
+    pub fn save_cache(&self) {
+        let Some(path) = &self.cache_path else { return };
+        let map = self.uploaded.lock().unwrap().clone();
+        if let Ok(body) = serde_json::to_vec(&map) {
+            let _ = std::fs::write(path, body);
+        }
     }
 
     /// Build a backend over an arbitrary object store (used in tests).
@@ -136,7 +171,10 @@ impl S3Backend {
             store,
             prefix: prefix.trim_matches('/').to_string(),
             uploaded: Mutex::new(HashMap::new()),
+            cache_path: None,
             pushed_manifests: Mutex::new(HashMap::new()),
+            manifest_etags: Mutex::new(HashMap::new()),
+            last_snapshot: Mutex::new(HashMap::new()),
         }
     }
 
@@ -172,7 +210,8 @@ impl S3Backend {
     }
 
     /// Upload this device's index manifest for a folder. Skips the request
-    /// when the manifest is identical to the last one pushed this session.
+    /// when the manifest is identical to the last one pushed this session;
+    /// returns whether an upload actually happened (`false` = unchanged).
     pub async fn put_index(
         &self,
         device_id: &str,
@@ -180,7 +219,7 @@ impl S3Backend {
         root: &str,
         encrypted: bool,
         files: &[IndexedFile],
-    ) -> Result<()> {
+    ) -> Result<bool> {
         let manifest = Manifest {
             version: 2,
             root: root.to_string(),
@@ -192,7 +231,7 @@ impl S3Backend {
         let path = self.index_path(device_id, folder_id);
 
         if self.pushed_manifests.lock().unwrap().get(path.as_ref()) == Some(&body_hash) {
-            return Ok(());
+            return Ok(false);
         }
         self.store
             .put(&path, PutPayload::from(body))
@@ -202,10 +241,12 @@ impl S3Backend {
             .lock()
             .unwrap()
             .insert(path.as_ref().to_string(), body_hash);
-        Ok(())
+        Ok(true)
     }
 
-    /// Read every *other* device's manifest for a folder.
+    /// Read every *other* device's manifest for a folder that has CHANGED
+    /// since the last pull (by listing etag). Unchanged manifests cost one
+    /// shared list call, not a download each.
     pub async fn list_device_indexes(
         &self,
         folder_id: &str,
@@ -219,9 +260,22 @@ impl S3Backend {
         while let Some(meta) = stream.next().await {
             let meta = meta.map_err(|e| map_err("list", e))?;
             let loc = meta.location.as_ref();
-            if loc.ends_with(&suffix) && !loc.contains(&format!("/devices/{exclude_device}/")) {
-                paths.push(meta.location);
+            if !loc.ends_with(&suffix) || loc.contains(&format!("/devices/{exclude_device}/")) {
+                continue;
             }
+            // Skip manifests whose content is unchanged since we last read
+            // them (fall back to last_modified when the store has no etag).
+            let stamp = meta
+                .e_tag
+                .clone()
+                .unwrap_or_else(|| meta.last_modified.timestamp_millis().to_string());
+            let mut etags = self.manifest_etags.lock().unwrap();
+            if etags.get(loc) == Some(&stamp) {
+                continue;
+            }
+            etags.insert(loc.to_string(), stamp);
+            drop(etags);
+            paths.push(meta.location);
         }
 
         let mut out = Vec::new();
@@ -532,6 +586,16 @@ impl S3Backend {
     /// pruning history beyond [`MAX_VERSIONS`]. A missing live object is fine
     /// (nothing to snapshot).
     pub async fn snapshot_version(&self, path: &str, ts_ms: i64) -> Result<()> {
+        // Churn guard: at most one snapshot per file per cooldown window.
+        {
+            let mut last = self.last_snapshot.lock().unwrap();
+            if let Some(prev) = last.get(path) {
+                if ts_ms - prev < SNAPSHOT_COOLDOWN_MS {
+                    return Ok(());
+                }
+            }
+            last.insert(path.to_string(), ts_ms);
+        }
         let live = self.join(&["folders", path]);
         let dest = self.join(&["versions", path, &ts_ms.to_string()]);
         match self.store.copy(&live, &dest).await {

@@ -42,6 +42,9 @@ interface AppState {
   /// Live transfer progress (null when idle). speed is bytes/second.
   progress: SyncProgress | null;
   progressSpeed: number;
+  /// Cumulative bytes moved since the app started.
+  sessionUploaded: number;
+  sessionDownloaded: number;
   logs: LogLine[];
   syncHistory: SyncHistoryEntry[];
   notificationsEnabled: boolean;
@@ -75,6 +78,8 @@ export const useStore = create<AppState>((set, get) => ({
   lastSyncAt: null,
   progress: null,
   progressSpeed: 0,
+  sessionUploaded: 0,
+  sessionDownloaded: 0,
   logs: [],
   syncHistory: [],
   notificationsEnabled: false,
@@ -198,6 +203,26 @@ function handleEvent(
     }
     case "syncProgress": {
       const { type: _type, ...progress } = event;
+      // New transfer batch (folder/phase changed or counters restarted):
+      // drop stale speed samples.
+      const prev = get().progress;
+      const newStream =
+        !prev ||
+        prev.folder_id !== progress.folder_id ||
+        prev.phase !== progress.phase ||
+        progress.done_bytes < prev.done_bytes;
+      // Accumulate session totals from the byte deltas of each stream.
+      const delta = Math.max(
+        0,
+        progress.done_bytes - (newStream ? 0 : prev.done_bytes),
+      );
+      if (delta > 0) {
+        if (progress.phase === "upload") {
+          set({ sessionUploaded: get().sessionUploaded + delta });
+        } else {
+          set({ sessionDownloaded: get().sessionDownloaded + delta });
+        }
+      }
       const done =
         progress.done_files >= progress.total_files &&
         progress.done_bytes >= progress.total_bytes;
@@ -206,15 +231,7 @@ function handleEvent(
         set({ progress: null, progressSpeed: 0 });
         break;
       }
-      // New transfer batch (folder/phase changed or counters restarted):
-      // drop stale speed samples.
-      const prev = get().progress;
-      if (
-        !prev ||
-        prev.folder_id !== progress.folder_id ||
-        prev.phase !== progress.phase ||
-        progress.done_bytes < prev.done_bytes
-      ) {
+      if (newStream) {
         speedSamples = [];
       }
       const now = Date.now();

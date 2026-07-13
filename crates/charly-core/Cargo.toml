@@ -1,6 +1,6 @@
 [package]
 name = "charly-core"
-version = "0.4.0"
+version = "0.4.1"
 edition = "2021"
 description = "Core synchronization engine for CharlySync (P2P + S3)"
 
@@ -46,6 +46,7 @@ time = { version = "0.3", features = ["formatting", "macros"] }
 # 0.62 and fails to compile. 0.18.0 is internally consistent (all `windows`
 # 0.62), so pin it exactly. netwatch only requires `^0.18`, so this is valid.
 [target.'cfg(windows)'.dependencies]
+cloud-filter = "0.0.6"
 wmi = "=0.18.0"
 
 [dev-dependencies]

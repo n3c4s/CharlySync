@@ -164,8 +164,10 @@ pub fn run() {
                     }
                 }
 
-                // Begin periodic pull-based synchronization with peers.
-                p2p_engine.start_sync_loop(15);
+                // Begin periodic synchronization. Local changes trigger a
+                // pass within ~2s via the dirty flag; the full remote poll
+                // runs each minute to keep provider transactions low.
+                p2p_engine.start_sync_loop(60);
             });
 
             app.manage(engine);

@@ -355,7 +355,8 @@ pub fn hash_file(path: impl AsRef<Path>) -> Result<String> {
     Ok(hasher.finalize().to_hex().to_string())
 }
 
-/// Whether a path should be excluded from syncing (temp/sync artifacts).
+/// Whether a path should be excluded from syncing (temp/sync artifacts and
+/// in-progress files that churn constantly and would waste bandwidth).
 fn is_ignored(path: &Path) -> bool {
     path.components().any(|c| {
         let s = c.as_os_str().to_string_lossy();
@@ -364,7 +365,21 @@ fn is_ignored(path: &Path) -> bool {
         .file_name()
         .map(|n| {
             let n = n.to_string_lossy();
-            n.contains(".sync-conflict-") || n.ends_with(".charlytmp")
+            let lower = n.to_lowercase();
+            n.contains(".sync-conflict-")
+                || n.ends_with(".charlytmp")
+                // Browser/download managers' partial files.
+                || lower.ends_with(".crdownload")
+                || lower.ends_with(".part")
+                || lower.ends_with(".partial")
+                || lower.ends_with(".download")
+                // Office/editor lock and swap files.
+                || n.starts_with("~$")
+                || lower.ends_with(".swp")
+                || lower.ends_with(".tmp")
+                // Windows shell metadata.
+                || lower == "desktop.ini"
+                || lower == "thumbs.db"
         })
         .unwrap_or(false)
 }

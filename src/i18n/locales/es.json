@@ -50,6 +50,7 @@
     "statFiles": "Archivos / Tamaño",
     "statDevices": "Dispositivos",
     "statTransports": "Transportes",
+    "statTraffic": "Tráfico de esta sesión (subido · descargado)",
     "activity": "Actividad reciente",
     "activityChart": "Actividad de sincronización",
     "noActivity": "Sin actividad todavía. Añade una carpeta y empareja un dispositivo para empezar a sincronizar.",

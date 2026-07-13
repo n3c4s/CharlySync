@@ -50,6 +50,7 @@
     "statFiles": "Files / Size",
     "statDevices": "Devices",
     "statTransports": "Transports",
+    "statTraffic": "This session's traffic (uploaded · downloaded)",
     "activity": "Recent activity",
     "activityChart": "Sync activity",
     "noActivity": "No activity yet. Add a folder and pair a device to start syncing.",

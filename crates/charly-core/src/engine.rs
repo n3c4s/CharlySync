@@ -45,6 +45,9 @@ struct EngineInner {
     /// E2E master passphrase, held only in memory (persisted by the shell in
     /// the OS credential store, never in config).
     e2e: Mutex<Option<String>>,
+    /// Folders whose last content push completed without errors; combined
+    /// with an unchanged manifest this lets a pass skip all remote calls.
+    clean_push: Mutex<std::collections::HashSet<String>>,
     /// Per-folder timestamp (ms) of the last completed sync pass.
     last_synced: Mutex<std::collections::HashMap<String, i64>>,
 }
@@ -244,6 +247,7 @@ impl Engine {
                 sync_task: Mutex::new(None),
                 dirty: std::sync::atomic::AtomicBool::new(false),
                 e2e: Mutex::new(None),
+                clean_push: Mutex::new(std::collections::HashSet::new()),
                 last_synced: Mutex::new(std::collections::HashMap::new()),
             }),
         })
@@ -922,7 +926,8 @@ impl Engine {
         let cfg = self
             .s3_config()
             .ok_or_else(|| CoreError::Config("no S3 configuration set".into()))?;
-        let backend = Arc::new(S3Backend::new(&cfg, secret_access_key)?);
+        let cache_path = self.inner.paths.data_dir.join("s3-uploaded.json");
+        let backend = Arc::new(S3Backend::new(&cfg, secret_access_key, Some(cache_path))?);
         // Run the connectivity check in its own task: object_store can panic
         // on malformed configuration, and a panic here would otherwise kill
         // the Tauri command without a reply, leaving the UI stuck forever.
@@ -1217,25 +1222,56 @@ impl Engine {
                 return Ok(SyncStats::default());
             }
         };
-        // Metadata stamp: encrypted objects are tagged so toggling encryption
-        // forces a re-upload in the new form.
-        let meta_of = |hash: &str| {
+        // --- Push: upload our manifest and any changed files, and drop
+        // deleted files from the bucket so it mirrors the folder.
+        let local_index = self.inner.index.list_all(folder_id)?;
+        let manifest_changed = backend
+            .put_index(&device, folder_id, &content_root, encrypted, &local_index)
+            .await?;
+        let already_clean = self.inner.clean_push.lock().unwrap().contains(folder_id);
+        if manifest_changed {
+            self.inner.clean_push.lock().unwrap().remove(folder_id);
+        }
+
+        if manifest_changed || !already_clean {
+            self.s3_push_contents(&backend, folder_id, &content_root, &local_index, &enc_key)
+                .await?;
+        }
+
+        // --- Pull: reconcile every other device's manifest.
+        let mut stats = SyncStats::default();
+        let remotes = backend.list_device_indexes(folder_id, &device).await?;
+        self.s3_apply_remotes(&backend, folder_id, &root, &enc_key, remotes, &mut stats)
+            .await?;
+
+        backend.save_cache();
+        self.emit_sync_result("s3", folder_id, stats.clone());
+        Ok(stats)
+    }
+
+    /// Upload changed files and propagate deletions for one folder.
+    /// Marks the folder clean when everything succeeds.
+    async fn s3_push_contents(
+        &self,
+        backend: &Arc<S3Backend>,
+        folder_id: &str,
+        content_root: &str,
+        local_index: &[IndexedFile],
+        enc_key: &Option<[u8; 32]>,
+    ) -> Result<()> {
+        let root = self.folder_path(folder_id)?;
+        let encrypted = enc_key.is_some();
+        let meta_of = move |hash: &str| {
             if encrypted {
                 format!("e2e:{hash}")
             } else {
                 hash.to_string()
             }
         };
-
-        // --- Push: upload our manifest and any changed files, and drop
-        // deleted files from the bucket so it mirrors the folder.
-        let local_index = self.inner.index.list_all(folder_id)?;
-        backend
-            .put_index(&device, folder_id, &content_root, encrypted, &local_index)
-            .await?;
-        let remote_objects = backend.list_root(&content_root).await?;
+        let remote_objects = backend.list_root(content_root).await?;
+        let mut had_errors = false;
         let mut to_upload: Vec<(&IndexedFile, std::path::PathBuf)> = Vec::new();
-        for f in &local_index {
+        for f in local_index {
             if f.deleted {
                 if remote_objects.contains_key(&f.rel_path) {
                     // Deleted files go to the version history (the trash)
@@ -1246,12 +1282,21 @@ impl Engine {
                     }
                     if let Err(e) = backend.delete_file(&content_root, &f.rel_path).await {
                         tracing::warn!("bucket delete {} failed: {e}", f.rel_path);
+                        had_errors = true;
                     }
                 }
                 continue;
             }
             let p = resolve_path(&root, &f.rel_path);
             if !p.is_file() {
+                continue;
+            }
+            // Files that changed on disk since the last scan (mid-write
+            // downloads, live autosaves) would upload bytes that don't match
+            // their manifest entry — skip and let the next scan re-queue.
+            let size_now = std::fs::metadata(&p).map(|m| m.len()).unwrap_or(u64::MAX);
+            if size_now != f.size {
+                had_errors = true;
                 continue;
             }
             let remote_size = remote_objects.get(&f.rel_path).copied();
@@ -1315,14 +1360,32 @@ impl Engine {
                 };
                 if let Err(e) = upload_result {
                     tracing::warn!("upload {} failed: {e}", f.rel_path);
+                    had_errors = true;
                 }
                 progress.file_done();
             }
         }
 
-        // --- Pull: reconcile every other device's manifest.
-        let mut stats = SyncStats::default();
-        let remotes = backend.list_device_indexes(folder_id, &device).await?;
+        if !had_errors {
+            self.inner
+                .clean_push
+                .lock()
+                .unwrap()
+                .insert(folder_id.to_string());
+        }
+        Ok(())
+    }
+
+    /// Apply changed remote manifests to the local folder (the pull side).
+    async fn s3_apply_remotes(
+        &self,
+        backend: &Arc<S3Backend>,
+        folder_id: &str,
+        root: &std::path::Path,
+        enc_key: &Option<[u8; 32]>,
+        remotes: Vec<(String, crate::transport_s3::Manifest)>,
+        stats: &mut SyncStats,
+    ) -> Result<()> {
         for (peer_device, manifest) in remotes {
             let peer_root = manifest.root.clone();
             // Contents another device uploaded encrypted need our derived
@@ -1440,9 +1503,7 @@ impl Engine {
                 }
             }
         }
-
-        self.emit_sync_result("s3", folder_id, stats.clone());
-        Ok(stats)
+        Ok(())
     }
 
     /// Start the background sync loop. A full pass runs every
