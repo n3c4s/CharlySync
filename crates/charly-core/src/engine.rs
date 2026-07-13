@@ -1976,7 +1976,29 @@ impl Engine {
             let mut actions = Vec::new();
             let mut dl_files = 0u64;
             let mut dl_bytes = 0u64;
+            let mut name_warnings = 0u32;
             for remote in manifest.files {
+                // Files created on macOS/Linux whose names Windows cannot
+                // write are skipped (they retry when the peer renames them)
+                // instead of erroring on every pass.
+                #[cfg(windows)]
+                if !remote.deleted {
+                    if let Some(reason) = crate::index::windows_invalid_reason(&remote.rel_path) {
+                        if name_warnings < 3 {
+                            self.emit(EngineEvent::Log {
+                                level: "warn".into(),
+                                message: format!(
+                                    "skipped '{}': name not valid on Windows ({reason}); rename it on the other device",
+                                    remote.rel_path
+                                ),
+                            });
+                        }
+                        name_warnings += 1;
+                        continue;
+                    }
+                }
+                #[cfg(not(windows))]
+                let _ = &mut name_warnings;
                 let local = self.inner.index.get(folder_id, &remote.rel_path)?;
                 let decision = decide(local.as_ref(), &remote);
                 if matches!(

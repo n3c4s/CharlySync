@@ -1,6 +1,6 @@
 [package]
 name = "charly-core"
-version = "0.11.0"
+version = "0.12.0"
 edition = "2021"
 description = "Core synchronization engine for CharlySync (P2P + S3)"
 
@@ -41,6 +41,7 @@ object_store = { version = "0.14", features = ["aws", "gcp", "azure", "http"] }
 # Time handling
 time = { version = "0.3", features = ["formatting", "macros"] }
 ignore = "0.4.28"
+unicode-normalization = "0.1.25"
 
 # iroh pulls `wmi` (via netwatch) on Windows for network-interface discovery.
 # wmi 0.18.4 is broken: it mixes the `windows` 0.61 umbrella with `windows-core`

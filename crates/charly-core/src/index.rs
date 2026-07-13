@@ -454,14 +454,46 @@ fn is_ignored(path: &Path) -> bool {
         .unwrap_or(false)
 }
 
-/// Build a forward-slash relative path from `root` to `path`.
+/// Build a forward-slash relative path from `root` to `path`, normalized to
+/// Unicode NFC so the same visible name indexes identically on macOS (which
+/// stores NFD) and Windows — otherwise accented names ping-pong between OSes
+/// as two different files.
 fn relative_path(root: &Path, path: &Path) -> Option<String> {
+    use unicode_normalization::UnicodeNormalization;
     let rel = path.strip_prefix(root).ok()?;
     let mut parts = Vec::new();
     for comp in rel.components() {
-        parts.push(comp.as_os_str().to_string_lossy().to_string());
+        let part: String = comp.as_os_str().to_string_lossy().nfc().collect();
+        parts.push(part);
     }
     Some(parts.join("/"))
+}
+
+/// Why a relative path cannot exist on Windows, if it can't: forbidden
+/// characters, reserved device names, or trailing dots/spaces. Used to skip
+/// (with a visible warning) files created on macOS/Linux that Windows would
+/// fail to write, instead of erroring on every pass.
+pub fn windows_invalid_reason(rel_path: &str) -> Option<String> {
+    const RESERVED: [&str; 22] = [
+        "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7",
+        "COM8", "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+    ];
+    for segment in rel_path.split('/') {
+        if let Some(bad) = segment
+            .chars()
+            .find(|c| matches!(c, '<' | '>' | ':' | '"' | '\\' | '|' | '?' | '*') || (*c as u32) < 0x20)
+        {
+            return Some(format!("'{segment}' contains '{bad}'"));
+        }
+        if segment.ends_with(' ') || segment.ends_with('.') {
+            return Some(format!("'{segment}' ends with a space or dot"));
+        }
+        let stem = segment.split('.').next().unwrap_or(segment).to_uppercase();
+        if RESERVED.contains(&stem.as_str()) {
+            return Some(format!("'{segment}' is a reserved Windows name"));
+        }
+    }
+    None
 }
 
 fn now_ms() -> i64 {
@@ -516,6 +548,16 @@ mod tests {
         let tomb = db.get(folder, "sub/b.txt").unwrap().unwrap();
         assert!(tomb.deleted);
         assert_eq!(tomb.version.get(device), 2);
+    }
+
+    #[test]
+    fn flags_windows_invalid_names() {
+        assert!(windows_invalid_reason("video: v2.mov").is_some());
+        assert!(windows_invalid_reason("a/b?.txt").is_some());
+        assert!(windows_invalid_reason("dir/CON.txt").is_some());
+        assert!(windows_invalid_reason("dir/trailing. ").is_some());
+        assert!(windows_invalid_reason("normal/cancion-e2e_ñ.mp3").is_none());
+        assert!(windows_invalid_reason("01_Show/kg_tour.d3").is_none());
     }
 
     #[test]
