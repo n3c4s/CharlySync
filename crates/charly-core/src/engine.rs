@@ -907,7 +907,19 @@ impl Engine {
             for folder_id in &folders {
                 match self.s3_sync_folder(folder_id).await {
                     Ok(_) => self.mark_synced(folder_id),
-                    Err(e) => tracing::warn!("s3 sync of {folder_id} failed: {e}"),
+                    Err(e) => {
+                        tracing::warn!("s3 sync of {folder_id} failed: {e}");
+                        let label = self
+                            .folders()
+                            .into_iter()
+                            .find(|f| f.id == *folder_id)
+                            .map(|f| f.label)
+                            .unwrap_or_else(|| folder_id.clone());
+                        self.emit(EngineEvent::Log {
+                            level: "error".into(),
+                            message: format!("S3 sync of '{label}' failed: {e}"),
+                        });
+                    }
                 }
             }
             #[cfg(windows)]
@@ -1445,7 +1457,17 @@ impl Engine {
         }
 
         if !to_upload.is_empty() {
-            let total_bytes = to_upload.iter().map(|(f, _)| f.size).sum();
+            let total_bytes: u64 = to_upload.iter().map(|(f, _)| f.size).sum();
+            self.emit(EngineEvent::Log {
+                level: "info".into(),
+                message: format!(
+                    "Uploading {} file(s) ({:.1} MB) from '{content_root}'",
+                    to_upload.len(),
+                    total_bytes as f64 / 1_048_576.0
+                ),
+            });
+            let upload_count = to_upload.len();
+            let mut error_logs = 0u32;
             let progress = SyncProgressEmitter::new(
                 self,
                 folder_id,
@@ -1495,10 +1517,27 @@ impl Engine {
                 };
                 if let Err(e) = upload_result {
                     tracing::warn!("upload {} failed: {e}", f.rel_path);
+                    // Cap visible error events; thousands would flood the UI
+                    // and native notifications.
+                    if error_logs < 3 {
+                        self.emit(EngineEvent::Log {
+                            level: "error".into(),
+                            message: format!("upload of '{}' failed: {e}", f.rel_path),
+                        });
+                    }
+                    error_logs += 1;
                     had_errors = true;
                 }
                 progress.file_done();
             }
+            self.emit(EngineEvent::Log {
+                level: "info".into(),
+                message: if had_errors {
+                    format!("Upload of '{content_root}' finished with errors")
+                } else {
+                    format!("Upload of '{content_root}' finished: {upload_count} file(s)")
+                },
+            });
         }
 
         if !had_errors {

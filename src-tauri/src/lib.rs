@@ -91,13 +91,6 @@ fn setup_tray(app: &tauri::AppHandle) -> tauri::Result<TrayHandles> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "info,charlysync=debug,charly_core=debug".into()),
-        )
-        .init();
-
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
@@ -113,6 +106,26 @@ pub fn run() {
             // e.g. %APPDATA%/one.blackpixel.sync on Windows or
             // ~/Library/Application Support/one.blackpixel.sync on macOS.
             let data_dir = app.path().app_data_dir()?;
+
+            // Engine logs go to a daily-rolling file so problems in the
+            // installed app (which has no console) stay diagnosable.
+            let log_dir = data_dir.join("logs");
+            std::fs::create_dir_all(&log_dir)?;
+            let (log_writer, log_guard) =
+                tracing_appender::non_blocking(tracing_appender::rolling::daily(
+                    &log_dir,
+                    "blackpixel.log",
+                ));
+            app.manage(log_guard);
+            tracing_subscriber::fmt()
+                .with_env_filter(
+                    tracing_subscriber::EnvFilter::try_from_default_env()
+                        .unwrap_or_else(|_| "info,charlysync=debug,charly_core=debug".into()),
+                )
+                .with_writer(log_writer)
+                .with_ansi(false)
+                .init();
+
             let engine = Engine::load(data_dir)?;
             tracing::info!(node_id = %engine.device_info().node_id, "engine initialized");
 

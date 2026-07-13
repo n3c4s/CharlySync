@@ -1,6 +1,6 @@
 [package]
 name = "charlysync"
-version = "0.6.1"
+version = "0.6.2"
 description = "CharlySync - P2P + S3 file synchronization"
 authors = ["CharlySync"]
 edition = "2021"
@@ -27,3 +27,4 @@ tokio = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 keyring = { version = "3", features = ["windows-native", "apple-native"] }
+tracing-appender = "0.2.5"

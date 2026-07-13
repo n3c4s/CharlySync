@@ -121,11 +121,18 @@ impl S3Backend {
         secret_access_key: &str,
         cache_path: Option<std::path::PathBuf>,
     ) -> Result<Self> {
+        // The default 30s per-request timeout kills large uploads (multi-MB
+        // manifests, 15-32MB single-put files) on slow uplinks; give
+        // requests room while keeping connects snappy.
+        let client_options = object_store::ClientOptions::new()
+            .with_timeout(std::time::Duration::from_secs(15 * 60))
+            .with_connect_timeout(std::time::Duration::from_secs(10));
         let mut builder = AmazonS3Builder::new()
             .with_bucket_name(&cfg.bucket)
             .with_region(&cfg.region)
             .with_access_key_id(&cfg.access_key_id)
-            .with_secret_access_key(secret_access_key);
+            .with_secret_access_key(secret_access_key)
+            .with_client_options(client_options);
 
         if let Some(endpoint) = &cfg.endpoint {
             // object_store panics deep inside request signing when the
