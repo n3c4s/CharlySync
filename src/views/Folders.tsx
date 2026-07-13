@@ -92,6 +92,21 @@ export function Folders() {
     }
   };
 
+  const setFilters = async (
+    f: { id: string; dev_mode: boolean; disguise_mode: boolean },
+    patch: Partial<{ dev_mode: boolean; disguise_mode: boolean }>,
+  ) => {
+    const dev = patch.dev_mode ?? f.dev_mode;
+    const d3 = patch.disguise_mode ?? f.disguise_mode;
+    try {
+      await api.setFolderFilters(f.id, dev, d3);
+      await refreshFolders();
+      toast.success(t("folders.filtersSaved"));
+    } catch (e) {
+      toast.error(String(e));
+    }
+  };
+
   const toggleEncrypted = async (f: { id: string; label: string; encrypted: boolean }) => {
     const enabling = !f.encrypted;
     const ok = await confirmAction({
@@ -391,6 +406,16 @@ export function Folders() {
                         {f.label}
                       </p>
                       {f.encrypted && <Lock size={11} className="shrink-0 text-indigo-400" />}
+                      {f.dev_mode && (
+                        <span className="shrink-0 rounded bg-slate-100 px-1 font-mono text-[10px] text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+                          {"</>"}
+                        </span>
+                      )}
+                      {f.disguise_mode && (
+                        <span className="shrink-0 rounded bg-slate-100 px-1 font-mono text-[10px] text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+                          d3
+                        </span>
+                      )}
                     </div>
                     <p className="truncate text-[11px] text-slate-400 dark:text-slate-500">
                       {f.path}
@@ -511,6 +536,35 @@ export function Folders() {
                         {t("folders.noConnectionsHint")}
                       </p>
                     )}
+
+                    <div className="mt-3 border-t border-slate-200/70 pt-2.5 dark:border-slate-700/50">
+                      <p className="mb-2 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                        {t("folders.filtersTitle")}
+                      </p>
+                      <div className="flex flex-wrap items-center gap-4">
+                        <label className="flex cursor-pointer items-center gap-1.5 text-xs text-slate-700 dark:text-slate-200">
+                          <input
+                            type="checkbox"
+                            checked={f.dev_mode}
+                            onChange={(e) => setFilters(f, { dev_mode: e.target.checked })}
+                            className="h-3.5 w-3.5 accent-indigo-500"
+                          />
+                          {t("folders.devMode")}
+                        </label>
+                        <label className="flex cursor-pointer items-center gap-1.5 text-xs text-slate-700 dark:text-slate-200">
+                          <input
+                            type="checkbox"
+                            checked={f.disguise_mode}
+                            onChange={(e) => setFilters(f, { disguise_mode: e.target.checked })}
+                            className="h-3.5 w-3.5 accent-indigo-500"
+                          />
+                          {t("folders.disguiseMode")}
+                        </label>
+                      </div>
+                      <p className="mt-1.5 text-[11px] text-slate-400 dark:text-slate-500">
+                        {t("folders.filtersHint")}
+                      </p>
+                    </div>
                   </div>
                 )}
               </li>

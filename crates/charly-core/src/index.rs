@@ -12,7 +12,6 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
-use walkdir::WalkDir;
 
 use crate::error::{CoreError, Result};
 use crate::versioning::VersionVector;
@@ -217,6 +216,7 @@ impl IndexDb {
         folder_id: &str,
         root: impl AsRef<Path>,
         local_device: &str,
+        filter: ScanFilter,
     ) -> Result<ReconcileSummary> {
         let root = root.as_ref();
         let mut summary = ReconcileSummary::default();
@@ -231,7 +231,7 @@ impl IndexDb {
 
         let mut seen: HashMap<String, ()> = HashMap::new();
 
-        for meta in scan_folder(root)? {
+        for meta in scan_folder(root, filter)? {
             seen.insert(meta.rel_path.clone(), ());
             match existing.get(&meta.rel_path) {
                 Some(prev) if !prev.deleted && prev.hash == meta.hash => {
@@ -301,19 +301,49 @@ impl IndexDb {
     }
 }
 
+/// Per-folder scan filters chosen by the user.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ScanFilter {
+    /// Honor the project's .gitignore files and always skip node_modules.
+    pub dev_mode: bool,
+    /// Skip disguise (d3) regenerable files: history autosaves, caches,
+    /// temp, logs and crash dumps. The .d3 project and media stay synced.
+    pub disguise_mode: bool,
+}
+
 /// Walk `root` recursively and return metadata (including content hash) for
 /// every regular file. Symlinks are not followed.
-pub fn scan_folder(root: impl AsRef<Path>) -> Result<Vec<FileMeta>> {
+pub fn scan_folder(root: impl AsRef<Path>, filter: ScanFilter) -> Result<Vec<FileMeta>> {
     let root = root.as_ref();
     let mut out = Vec::new();
 
-    for entry in WalkDir::new(root).follow_links(false).into_iter() {
+    // The `ignore` walker gives us exact .gitignore semantics (nested files,
+    // negations) when dev mode asks for them; otherwise it behaves like a
+    // plain recursive walk.
+    let mut builder = ignore::WalkBuilder::new(root);
+    builder
+        .follow_links(false)
+        .hidden(false)
+        .ignore(false)
+        .git_global(false)
+        .git_ignore(filter.dev_mode)
+        .git_exclude(filter.dev_mode)
+        .parents(filter.dev_mode)
+        .require_git(false);
+
+    for entry in builder.build() {
         let entry = entry.map_err(|e| CoreError::Watch(e.to_string()))?;
-        if !entry.file_type().is_file() {
+        if !entry.file_type().is_some_and(|t| t.is_file()) {
             continue;
         }
         let path = entry.path();
         if is_ignored(path) {
+            continue;
+        }
+        if filter.dev_mode && has_dir_component(path, &["node_modules"]) {
+            continue;
+        }
+        if filter.disguise_mode && is_disguise_junk(root, path) {
             continue;
         }
         // Never read cloud placeholders (OneDrive, our own on-demand
@@ -364,6 +394,35 @@ pub fn hash_file(path: impl AsRef<Path>) -> Result<String> {
         hasher.update(&buf[..n]);
     }
     Ok(hasher.finalize().to_hex().to_string())
+}
+
+/// Whether any directory component of `path` matches one of `names`
+/// (case-insensitive).
+fn has_dir_component(path: &Path, names: &[&str]) -> bool {
+    path.components().any(|c| {
+        let s = c.as_os_str().to_string_lossy().to_lowercase();
+        names.iter().any(|n| s == *n)
+    })
+}
+
+/// Regenerable clutter inside a disguise (d3) project folder: autosave
+/// history, internal caches/thumbnails, temp, logs and crash dumps. The
+/// project .d3 files and the objects/ media library are kept.
+fn is_disguise_junk(root: &Path, path: &Path) -> bool {
+    let rel = match path.strip_prefix(root) {
+        Ok(r) => r,
+        Err(_) => path,
+    };
+    if has_dir_component(rel, &["history", "internal", "temp", "logs", "diagnostics", "crashdumps"])
+    {
+        return true;
+    }
+    path.extension()
+        .map(|e| {
+            let e = e.to_string_lossy().to_lowercase();
+            e == "d3bak" || e == "dmp"
+        })
+        .unwrap_or(false)
 }
 
 /// Whether a path should be excluded from syncing (temp/sync artifacts and
@@ -437,19 +496,19 @@ mod tests {
         std::fs::create_dir(root.join("sub")).unwrap();
         std::fs::write(root.join("sub/b.txt"), b"world").unwrap();
 
-        let s = db.reconcile_folder(folder, root, device).unwrap();
+        let s = db.reconcile_folder(folder, root, device, ScanFilter::default()).unwrap();
         assert_eq!(s.added, 2);
         assert_eq!(db.stats(folder).unwrap().file_count, 2);
 
         // Modify one file.
         std::fs::write(root.join("a.txt"), b"hello again").unwrap();
-        let s = db.reconcile_folder(folder, root, device).unwrap();
+        let s = db.reconcile_folder(folder, root, device, ScanFilter::default()).unwrap();
         assert_eq!(s.modified, 1);
         assert_eq!(s.unchanged, 1);
 
         // Delete one file.
         std::fs::remove_file(root.join("sub/b.txt")).unwrap();
-        let s = db.reconcile_folder(folder, root, device).unwrap();
+        let s = db.reconcile_folder(folder, root, device, ScanFilter::default()).unwrap();
         assert_eq!(s.deleted, 1);
         assert_eq!(db.stats(folder).unwrap().file_count, 1);
 
@@ -465,7 +524,7 @@ mod tests {
         let root = dir.path();
         std::fs::write(root.join("keep.txt"), b"x").unwrap();
         std::fs::write(root.join("note.sync-conflict-20260101.txt"), b"y").unwrap();
-        let metas = scan_folder(root).unwrap();
+        let metas = scan_folder(root, ScanFilter::default()).unwrap();
         assert_eq!(metas.len(), 1);
         assert_eq!(metas[0].rel_path, "keep.txt");
     }

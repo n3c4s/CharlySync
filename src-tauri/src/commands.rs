@@ -90,6 +90,24 @@ pub fn remove_folder(engine: State<'_, Engine>, id: String) -> Result<(), String
     engine.remove_folder(&id).map_err(err_string)
 }
 
+/// Set a folder's scan filters (developer .gitignore mode / disguise mode);
+/// rescans in the background so the change applies right away.
+#[tauri::command]
+pub async fn set_folder_filters(
+    engine: State<'_, Engine>,
+    id: String,
+    dev_mode: bool,
+    disguise_mode: bool,
+) -> Result<(), String> {
+    let engine = engine.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        engine.set_folder_filters(&id, dev_mode, disguise_mode)
+    })
+    .await
+    .map_err(err_string)?
+    .map_err(err_string)
+}
+
 /// Choose which storage connections a folder syncs against (null = all,
 /// empty list = P2P/local only).
 #[tauri::command]

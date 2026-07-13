@@ -35,6 +35,8 @@ export const api = {
     invoke<void>("set_folder_enabled", { id, enabled }),
   setFolderRemotes: (id: string, remotes: string[] | null) =>
     invoke<void>("set_folder_remotes", { id, remotes }),
+  setFolderFilters: (id: string, devMode: boolean, disguiseMode: boolean) =>
+    invoke<void>("set_folder_filters", { id, devMode, disguiseMode }),
   scanFolder: (id: string) => invoke("scan_folder", { id }),
   scanAll: () => invoke<void>("scan_all"),
 

@@ -65,6 +65,14 @@ pub struct FolderConfig {
     /// them, `Some(ids)` = only those (an empty list = P2P/local only).
     #[serde(default)]
     pub remotes: Option<Vec<String>>,
+    /// Developer mode: honor the project's .gitignore files (and always skip
+    /// node_modules) so build artifacts and dependencies never sync.
+    #[serde(default)]
+    pub dev_mode: bool,
+    /// disguise (d3) project mode: skip regenerable clutter — history
+    /// autosaves, internal caches, temp, logs and crash dumps.
+    #[serde(default)]
+    pub disguise_mode: bool,
 }
 
 fn default_true() -> bool {

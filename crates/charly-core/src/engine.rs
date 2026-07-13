@@ -407,6 +407,8 @@ impl Engine {
             encrypted: false,
             on_demand: false,
             remotes: None,
+            dev_mode: false,
+            disguise_mode: false,
         };
         {
             let mut state = self.state_mut();
@@ -436,6 +438,8 @@ impl Engine {
             encrypted: false,
             on_demand: false,
             remotes: None,
+            dev_mode: false,
+            disguise_mode: false,
         };
         {
             let mut state = self.state_mut();
@@ -558,10 +562,19 @@ impl Engine {
     pub fn reconcile_folder(&self, folder_id: &str) -> Result<ReconcileSummary> {
         let root = self.folder_path(folder_id)?;
         let device = self.local_device_id();
+        let filter = self
+            .folders()
+            .into_iter()
+            .find(|f| f.id == folder_id)
+            .map(|f| crate::index::ScanFilter {
+                dev_mode: f.dev_mode,
+                disguise_mode: f.disguise_mode,
+            })
+            .unwrap_or_default();
         let summary = self
             .inner
             .index
-            .reconcile_folder(folder_id, &root, &device)?;
+            .reconcile_folder(folder_id, &root, &device, filter)?;
 
         if summary.has_changes() {
             // Nudge the sync loop so edits reach peers/bucket within seconds.
@@ -938,6 +951,32 @@ impl Engine {
             .collect()
     }
 
+    /// Set a folder's scan filters (developer .gitignore mode / disguise
+    /// project mode). Newly-ignored files tombstone on the next scan and are
+    /// removed from cloud copies by the sync loop.
+    pub fn set_folder_filters(
+        &self,
+        id: &str,
+        dev_mode: bool,
+        disguise_mode: bool,
+    ) -> Result<()> {
+        {
+            let mut state = self.state_mut();
+            let folder = state
+                .config
+                .folders
+                .iter_mut()
+                .find(|f| f.id == id)
+                .ok_or_else(|| CoreError::Config(format!("unknown folder: {id}")))?;
+            folder.dev_mode = dev_mode;
+            folder.disguise_mode = disguise_mode;
+            self.persist_config(&state)?;
+        }
+        // Rescan so the new filters take effect immediately.
+        let _ = self.reconcile_folder(id);
+        Ok(())
+    }
+
     /// Choose which connections a folder syncs against (`None` = all).
     pub fn set_folder_remotes(&self, id: &str, remotes: Option<Vec<String>>) -> Result<()> {
         {
@@ -1186,6 +1225,8 @@ impl Engine {
             encrypted: false,
             on_demand: true,
             remotes: None,
+            dev_mode: false,
+            disguise_mode: false,
         };
         {
             let mut state = self.state_mut();

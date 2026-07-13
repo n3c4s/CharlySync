@@ -21,6 +21,10 @@ export interface FolderConfig {
   on_demand: boolean;
   // Connection ids this folder syncs to; null = all connections.
   remotes: string[] | null;
+  // Honor .gitignore + skip node_modules.
+  dev_mode: boolean;
+  // Skip disguise (d3) regenerable files (history, caches, temp, logs).
+  disguise_mode: boolean;
 }
 
 // FolderStatus flattens FolderConfig and adds stats.
