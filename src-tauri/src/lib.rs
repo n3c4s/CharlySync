@@ -258,6 +258,7 @@ pub fn run() {
             commands::set_machine_profile,
             commands::leave_computer,
             commands::list_apps,
+            commands::detect_installed_apps,
             commands::install_app,
             commands::set_workspace_apps,
             commands::free_space,

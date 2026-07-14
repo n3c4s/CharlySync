@@ -27,6 +27,7 @@
       "devices": "Dispositivos",
       "explorer": "Explorador",
       "conflicts": "Conflictos",
+      "machine": "Este equipo",
       "settings": "Ajustes"
     },
     "website": "blackpixel.one",
@@ -152,6 +153,24 @@
     "deleteConfirmMessage": "\"{{label}}\" dejará de sincronizar contigo por P2P.",
     "pairSuccess": "Dispositivo \"{{label}}\" emparejado",
     "removeSuccess": "Dispositivo eliminado"
+  },
+  "machine": {
+    "title": "Este equipo",
+    "subtitle": "Quién es esta máquina dentro de tu workspace: su nombre, su papel, sus programas y cómo abandonarla limpiamente.",
+    "profilePermanent": "Permanente",
+    "profilePermanentHint": "Mi equipo de siempre. Sincroniza todo con normalidad.",
+    "profileTemporary": "Temporal",
+    "profileTemporaryHint": "Prestado o compartido. Al acabar, usa \"Abandonar este equipo\".",
+    "profileShow": "Servidor de show",
+    "profileShowHint": "Máquina de producción. Piensa antes de tocar nada aquí.",
+    "appsSubtitle": "Los programas de tu workspace y su estado en esta máquina. Detecta los instalados aquí y añádelos con un clic — sin escribir ids.",
+    "detect": "Detectar apps de este PC",
+    "detectedTitle": "Detectadas en este equipo ({{count}})",
+    "detectedEmpty": "Nada nuevo que añadir: todo lo detectado ya está en tu workspace.",
+    "addToWorkspace": "Añadir",
+    "appAdded": "\"{{name}}\" añadida al workspace",
+    "noApps": "Tu workspace aún no declara programas. Pulsa \"Detectar apps de este PC\" y elige cuáles deben acompañarte a cualquier equipo.",
+    "leaveHint": "Sube lo pendiente, borra tus copias locales, credenciales e identidad, y cierra la app. La nube y tus otros equipos no se tocan."
   },
   "explorer": {
     "title": "Explorador del bucket",

@@ -27,6 +27,7 @@
       "devices": "Devices",
       "explorer": "Explorer",
       "conflicts": "Conflicts",
+      "machine": "This computer",
       "settings": "Settings"
     },
     "website": "blackpixel.one",
@@ -152,6 +153,24 @@
     "deleteConfirmMessage": "\"{{label}}\" will stop syncing with you over P2P.",
     "pairSuccess": "Device \"{{label}}\" paired",
     "removeSuccess": "Device removed"
+  },
+  "machine": {
+    "title": "This computer",
+    "subtitle": "Who this machine is inside your workspace: its name, its role, its programs, and how to leave it cleanly.",
+    "profilePermanent": "Permanent",
+    "profilePermanentHint": "My everyday machine. Syncs everything normally.",
+    "profileTemporary": "Temporary",
+    "profileTemporaryHint": "Borrowed or shared. When done, use \"Leave this computer\".",
+    "profileShow": "Show server",
+    "profileShowHint": "A production machine. Think before touching anything here.",
+    "appsSubtitle": "Your workspace programs and their state on this machine. Detect what's installed here and add it in one click — no ids to type.",
+    "detect": "Detect this PC's apps",
+    "detectedTitle": "Detected on this computer ({{count}})",
+    "detectedEmpty": "Nothing new to add: everything detected is already in your workspace.",
+    "addToWorkspace": "Add",
+    "appAdded": "\"{{name}}\" added to the workspace",
+    "noApps": "Your workspace declares no programs yet. Hit \"Detect this PC's apps\" and choose which should follow you to any machine.",
+    "leaveHint": "Uploads pending changes, deletes your local copies, credentials and identity, then closes the app. Cloud and your other devices are untouched."
   },
   "explorer": {
     "title": "Bucket explorer",

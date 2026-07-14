@@ -46,6 +46,8 @@ export const api = {
   leaveComputer: (deleteFiles: boolean) =>
     invoke<void>("leave_computer", { deleteFiles }),
   listApps: () => invoke<AppStatus[]>("list_apps"),
+  detectInstalledApps: () =>
+    invoke<WorkspaceApp[]>("detect_installed_apps"),
   installApp: (name: string) => invoke<void>("install_app", { name }),
   setWorkspaceApps: (apps: WorkspaceApp[]) =>
     invoke<void>("set_workspace_apps", { apps }),

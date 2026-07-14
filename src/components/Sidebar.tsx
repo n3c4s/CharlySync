@@ -1,6 +1,7 @@
 import {
   Cloud,
   LayoutDashboard,
+  Laptop,
   Folder,
   MonitorSmartphone,
   GitMerge,
@@ -22,6 +23,7 @@ export type View =
   | "devices"
   | "explorer"
   | "conflicts"
+  | "machine"
   | "settings";
 
 export function Sidebar({
@@ -43,6 +45,7 @@ export function Sidebar({
     { id: "explorer", label: t("sidebar.nav.explorer"), icon: <Cloud size={16} /> },
     { id: "devices", label: t("sidebar.nav.devices"), icon: <MonitorSmartphone size={16} /> },
     { id: "conflicts", label: t("sidebar.nav.conflicts"), icon: <GitMerge size={16} /> },
+    { id: "machine", label: t("sidebar.nav.machine"), icon: <Laptop size={16} /> },
   ];
 
   const itemClass = (active: boolean) =>

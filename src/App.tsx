@@ -7,6 +7,7 @@ import { Dashboard } from "./views/Dashboard";
 import { Folders } from "./views/Folders";
 import { Devices } from "./views/Devices";
 import { Explorer } from "./views/Explorer";
+import { Machine } from "./views/Machine";
 import { Conflicts } from "./views/Conflicts";
 import { Settings } from "./views/Settings";
 import { ToastContainer } from "./components/Toast";
@@ -52,6 +53,7 @@ function App() {
               {view === "devices" && <Devices />}
               {view === "explorer" && <Explorer />}
               {view === "conflicts" && <Conflicts />}
+              {view === "machine" && <Machine />}
               {view === "settings" && <Settings />}
             </div>
           )}

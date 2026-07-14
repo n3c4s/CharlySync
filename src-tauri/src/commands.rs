@@ -492,6 +492,69 @@ fn app_installed(id: &str) -> Option<bool> {
     out.ok().map(|o| o.status.success())
 }
 
+/// Programs installed on THIS machine that the package manager knows,
+/// ready to add to the workspace without typing any id.
+#[tauri::command]
+pub async fn detect_installed_apps() -> Result<Vec<charly_core::WorkspaceApp>, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        #[cfg(windows)]
+        {
+            // `winget export` emits JSON with the package identifiers of
+            // everything correlated to a winget source. It exits non-zero
+            // when some installed programs have no package — the file is
+            // still written, so ignore the status.
+            let tmp = std::env::temp_dir().join("blackpixel-winget-export.json");
+            let _ = pkg_command(&[
+                "export",
+                "-o",
+                &tmp.to_string_lossy(),
+                "--accept-source-agreements",
+                "--disable-interactivity",
+            ])
+            .output();
+            let raw = std::fs::read_to_string(&tmp).map_err(|e| e.to_string())?;
+            let _ = std::fs::remove_file(&tmp);
+            let doc: serde_json::Value = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
+            let mut out = Vec::new();
+            if let Some(sources) = doc["Sources"].as_array() {
+                for src in sources {
+                    if let Some(packages) = src["Packages"].as_array() {
+                        for p in packages {
+                            if let Some(id) = p["PackageIdentifier"].as_str() {
+                                out.push(charly_core::WorkspaceApp {
+                                    name: id.rsplit('.').next().unwrap_or(id).to_string(),
+                                    winget_id: id.to_string(),
+                                    brew_id: String::new(),
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+            out.sort_by(|a: &charly_core::WorkspaceApp, b| a.name.cmp(&b.name));
+            Ok(out)
+        }
+        #[cfg(not(windows))]
+        {
+            let out = pkg_command(&["list", "--cask", "-1"])
+                .output()
+                .map_err(|e| e.to_string())?;
+            let list = String::from_utf8_lossy(&out.stdout);
+            Ok(list
+                .lines()
+                .filter(|l| !l.trim().is_empty())
+                .map(|l| charly_core::WorkspaceApp {
+                    name: l.trim().to_string(),
+                    winget_id: String::new(),
+                    brew_id: l.trim().to_string(),
+                })
+                .collect())
+        }
+    })
+    .await
+    .map_err(err_string)?
+}
+
 /// The workspace app list plus per-app installed status.
 #[tauri::command]
 pub async fn list_apps(engine: State<'_, Engine>) -> Result<Vec<AppStatus>, String> {
