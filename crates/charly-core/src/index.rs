@@ -225,7 +225,7 @@ impl IndexDb {
         folder_id: &str,
         root: impl AsRef<Path>,
         local_device: &str,
-        filter: ScanFilter,
+        filter: &ScanFilter,
     ) -> Result<ReconcileSummary> {
         let root = root.as_ref();
         let mut summary = ReconcileSummary::default();
@@ -295,9 +295,11 @@ impl IndexDb {
                 folder_id,
                 &IndexedFile {
                     rel_path: rel_path.clone(),
-                    size: 0,
+                    size: prev.size,
                     mtime_ms: now,
-                    hash: String::new(),
+                    // Keep the last content hash: it lets the push detect
+                    // renames/moves and resolve them with a server-side copy.
+                    hash: prev.hash.clone(),
                     deleted: true,
                     version,
                     updated_ms: now,
@@ -311,18 +313,43 @@ impl IndexDb {
 }
 
 /// Per-folder scan filters chosen by the user.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct ScanFilter {
     /// Honor the project's .gitignore files and always skip node_modules.
     pub dev_mode: bool,
     /// Skip disguise (d3) regenerable files: history autosaves, caches,
     /// temp, logs and crash dumps. The .d3 project and media stay synced.
     pub disguise_mode: bool,
+    /// Custom exclusion globs, matched against the forward-slash rel path.
+    pub exclude: Option<globset::GlobSet>,
+    /// When non-empty, only these subtrees participate.
+    pub include: Vec<String>,
+}
+
+impl ScanFilter {
+    /// Whether a relative path passes the custom exclude/include rules.
+    pub fn allows(&self, rel_path: &str) -> bool {
+        if let Some(set) = &self.exclude {
+            if set.is_match(rel_path) {
+                return false;
+            }
+        }
+        if !self.include.is_empty() {
+            let inside = self.include.iter().any(|p| {
+                let p = p.trim_matches('/');
+                !p.is_empty() && (rel_path == p || rel_path.starts_with(&format!("{p}/")))
+            });
+            if !inside {
+                return false;
+            }
+        }
+        true
+    }
 }
 
 /// Walk `root` recursively and return metadata (including content hash) for
 /// every regular file. Symlinks are not followed.
-pub fn scan_folder(root: impl AsRef<Path>, filter: ScanFilter) -> Result<Vec<FileMeta>> {
+pub fn scan_folder(root: impl AsRef<Path>, filter: &ScanFilter) -> Result<Vec<FileMeta>> {
     let root = root.as_ref();
     let mut out = Vec::new();
 
@@ -370,6 +397,9 @@ pub fn scan_folder(root: impl AsRef<Path>, filter: ScanFilter) -> Result<Vec<Fil
             Some(p) => p,
             None => continue,
         };
+        if !filter.allows(&rel_path) {
+            continue;
+        }
         let metadata = entry.metadata().map_err(|e| CoreError::Watch(e.to_string()))?;
         let size = metadata.len();
         let mtime_ms = metadata
@@ -537,19 +567,19 @@ mod tests {
         std::fs::create_dir(root.join("sub")).unwrap();
         std::fs::write(root.join("sub/b.txt"), b"world").unwrap();
 
-        let s = db.reconcile_folder(folder, root, device, ScanFilter::default()).unwrap();
+        let s = db.reconcile_folder(folder, root, device, &ScanFilter::default()).unwrap();
         assert_eq!(s.added, 2);
         assert_eq!(db.stats(folder).unwrap().file_count, 2);
 
         // Modify one file.
         std::fs::write(root.join("a.txt"), b"hello again").unwrap();
-        let s = db.reconcile_folder(folder, root, device, ScanFilter::default()).unwrap();
+        let s = db.reconcile_folder(folder, root, device, &ScanFilter::default()).unwrap();
         assert_eq!(s.modified, 1);
         assert_eq!(s.unchanged, 1);
 
         // Delete one file.
         std::fs::remove_file(root.join("sub/b.txt")).unwrap();
-        let s = db.reconcile_folder(folder, root, device, ScanFilter::default()).unwrap();
+        let s = db.reconcile_folder(folder, root, device, &ScanFilter::default()).unwrap();
         assert_eq!(s.deleted, 1);
         assert_eq!(db.stats(folder).unwrap().file_count, 1);
 
@@ -575,7 +605,7 @@ mod tests {
         let root = dir.path();
         std::fs::write(root.join("keep.txt"), b"x").unwrap();
         std::fs::write(root.join("note.sync-conflict-20260101.txt"), b"y").unwrap();
-        let metas = scan_folder(root, ScanFilter::default()).unwrap();
+        let metas = scan_folder(root, &ScanFilter::default()).unwrap();
         assert_eq!(metas.len(), 1);
         assert_eq!(metas[0].rel_path, "keep.txt");
     }

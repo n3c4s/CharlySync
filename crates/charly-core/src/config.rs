@@ -73,6 +73,16 @@ pub struct FolderConfig {
     /// autosaves, internal caches, temp, logs and crash dumps.
     #[serde(default)]
     pub disguise_mode: bool,
+    /// Custom glob patterns to exclude (relative to the folder root).
+    #[serde(default)]
+    pub exclude: Vec<String>,
+    /// When non-empty, only these subfolders sync (device-local choice).
+    #[serde(default)]
+    pub include: Vec<String>,
+    /// Backup mode: uploads only — local (or remote) deletions never remove
+    /// anything from the other side. For archives and masters.
+    #[serde(default)]
+    pub backup_mode: bool,
 }
 
 fn default_true() -> bool {

@@ -40,6 +40,12 @@ export const api = {
     invoke<void>("set_folder_remotes", { id, remotes }),
   setFolderFilters: (id: string, devMode: boolean, disguiseMode: boolean) =>
     invoke<void>("set_folder_filters", { id, devMode, disguiseMode }),
+  setFolderRules: (
+    id: string,
+    exclude: string[],
+    include: string[],
+    backupMode: boolean,
+  ) => invoke<void>("set_folder_rules", { id, exclude, include, backupMode }),
   getMachineProfile: () => invoke<string>("get_machine_profile"),
   setMachineProfile: (profile: string) =>
     invoke<void>("set_machine_profile", { profile }),

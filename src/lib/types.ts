@@ -25,6 +25,12 @@ export interface FolderConfig {
   dev_mode: boolean;
   // Skip disguise (d3) regenerable files (history, caches, temp, logs).
   disguise_mode: boolean;
+  // Custom exclusion globs.
+  exclude: string[];
+  // Only these subfolders sync (empty = whole folder).
+  include: string[];
+  // Uploads only; deletions never propagate either way.
+  backup_mode: boolean;
 }
 
 // FolderStatus flattens FolderConfig and adds stats.

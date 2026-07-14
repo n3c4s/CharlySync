@@ -108,6 +108,25 @@ pub async fn set_folder_filters(
     .map_err(err_string)
 }
 
+/// Set a folder's advanced rules: exclude globs, selected subfolders and
+/// backup mode; rescans in the background.
+#[tauri::command]
+pub async fn set_folder_rules(
+    engine: State<'_, Engine>,
+    id: String,
+    exclude: Vec<String>,
+    include: Vec<String>,
+    backup_mode: bool,
+) -> Result<(), String> {
+    let engine = engine.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        engine.set_folder_rules(&id, exclude, include, backup_mode)
+    })
+    .await
+    .map_err(err_string)?
+    .map_err(err_string)
+}
+
 /// Choose which storage connections a folder syncs against (null = all,
 /// empty list = P2P/local only).
 #[tauri::command]

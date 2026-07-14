@@ -229,6 +229,7 @@ pub fn run() {
             commands::set_folder_enabled,
             commands::set_folder_remotes,
             commands::set_folder_filters,
+            commands::set_folder_rules,
             commands::scan_folder,
             commands::scan_all,
             commands::list_peers,

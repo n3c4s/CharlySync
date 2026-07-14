@@ -433,6 +433,9 @@ impl Engine {
             remotes: None,
             dev_mode: false,
             disguise_mode: false,
+            exclude: Vec::new(),
+            include: Vec::new(),
+            backup_mode: false,
         };
         {
             let mut state = self.state_mut();
@@ -464,6 +467,9 @@ impl Engine {
             remotes: None,
             dev_mode: false,
             disguise_mode: false,
+            exclude: Vec::new(),
+            include: Vec::new(),
+            backup_mode: false,
         };
         {
             let mut state = self.state_mut();
@@ -590,15 +596,12 @@ impl Engine {
             .folders()
             .into_iter()
             .find(|f| f.id == folder_id)
-            .map(|f| crate::index::ScanFilter {
-                dev_mode: f.dev_mode,
-                disguise_mode: f.disguise_mode,
-            })
+            .map(|f| build_scan_filter(&f))
             .unwrap_or_default();
         let summary = self
             .inner
             .index
-            .reconcile_folder(folder_id, &root, &device, filter)?;
+            .reconcile_folder(folder_id, &root, &device, &filter)?;
 
         if summary.has_changes() {
             // Nudge the sync loop so edits reach peers/bucket within seconds.
@@ -1001,6 +1004,32 @@ impl Engine {
         Ok(())
     }
 
+    /// Set a folder's advanced rules: custom exclude globs, selected
+    /// subfolders (empty = all) and backup mode. Rescans right away.
+    pub fn set_folder_rules(
+        &self,
+        id: &str,
+        exclude: Vec<String>,
+        include: Vec<String>,
+        backup_mode: bool,
+    ) -> Result<()> {
+        {
+            let mut state = self.state_mut();
+            let folder = state
+                .config
+                .folders
+                .iter_mut()
+                .find(|f| f.id == id)
+                .ok_or_else(|| CoreError::Config(format!("unknown folder: {id}")))?;
+            folder.exclude = exclude;
+            folder.include = include;
+            folder.backup_mode = backup_mode;
+            self.persist_config(&state)?;
+        }
+        let _ = self.reconcile_folder(id);
+        Ok(())
+    }
+
     /// Choose which connections a folder syncs against (`None` = all).
     pub fn set_folder_remotes(&self, id: &str, remotes: Option<Vec<String>>) -> Result<()> {
         {
@@ -1257,6 +1286,9 @@ impl Engine {
                     remotes: None,
                     dev_mode: f.dev_mode,
                     disguise_mode: f.disguise_mode,
+                    exclude: Vec::new(),
+                    include: Vec::new(),
+                    backup_mode: false,
                 });
                 adopted += 1;
             }
@@ -1466,6 +1498,9 @@ impl Engine {
             remotes: None,
             dev_mode: false,
             disguise_mode: false,
+            exclude: Vec::new(),
+            include: Vec::new(),
+            backup_mode: false,
         };
         {
             let mut state = self.state_mut();
@@ -1832,16 +1867,32 @@ impl Engine {
             self.inner.clean_push.lock().unwrap().remove(&push_key);
         }
 
+        let backup_mode = folder_cfg.as_ref().is_some_and(|f| f.backup_mode);
+        let rules = folder_cfg
+            .as_ref()
+            .map(|f| build_scan_filter(f))
+            .unwrap_or_default();
+
         if manifest_changed || !already_clean {
-            self.s3_push_contents(remote_id, backend, folder_id, &content_root, &local_index, &enc_key)
-                .await?;
+            self.s3_push_contents(
+                remote_id,
+                backend,
+                folder_id,
+                &content_root,
+                &local_index,
+                &enc_key,
+                backup_mode,
+            )
+            .await?;
         }
 
         // --- Pull: reconcile every other device's manifest.
         let mut stats = SyncStats::default();
         let remotes = backend.list_device_indexes(folder_id, &device).await?;
-        self.s3_apply_remotes(backend, folder_id, &root, &enc_key, remotes, &mut stats)
-            .await?;
+        self.s3_apply_remotes(
+            backend, folder_id, &root, &enc_key, remotes, &mut stats, backup_mode, &rules,
+        )
+        .await?;
 
         backend.save_cache();
         self.emit_sync_result("s3", folder_id, stats.clone());
@@ -1858,6 +1909,7 @@ impl Engine {
         content_root: &str,
         local_index: &[IndexedFile],
         enc_key: &Option<[u8; 32]>,
+        backup_mode: bool,
     ) -> Result<()> {
         let root = self.folder_path(folder_id)?;
         let encrypted = enc_key.is_some();
@@ -1870,20 +1922,15 @@ impl Engine {
         };
         let remote_objects = backend.list_root(content_root).await?;
         let mut had_errors = false;
-        let mut to_upload: Vec<(&IndexedFile, std::path::PathBuf)> = Vec::new();
+
+        // Separate live candidates from tombstones so renames can resolve
+        // as server-side copies BEFORE the old objects are deleted.
+        let mut tombstoned: Vec<&IndexedFile> = Vec::new();
+        let mut candidates: Vec<(&IndexedFile, std::path::PathBuf)> = Vec::new();
         for f in local_index {
             if f.deleted {
                 if remote_objects.contains_key(&f.rel_path) {
-                    // Deleted files go to the version history (the trash)
-                    // before leaving the live tree.
-                    let vpath = format!("{content_root}/{}", f.rel_path);
-                    if let Err(e) = backend.snapshot_version(&vpath, now_ms()).await {
-                        tracing::warn!("trash snapshot {} failed: {e}", f.rel_path);
-                    }
-                    if let Err(e) = backend.delete_file(&content_root, &f.rel_path).await {
-                        tracing::warn!("bucket delete {} failed: {e}", f.rel_path);
-                        had_errors = true;
-                    }
+                    tombstoned.push(f);
                 }
                 continue;
             }
@@ -1912,7 +1959,50 @@ impl Engine {
             {
                 continue;
             }
+            candidates.push((f, p));
+        }
+
+        // Renames/moves: a new path whose hash matches a tombstoned path
+        // still present in the bucket copies server-side — no re-upload.
+        let moved: std::collections::HashMap<&str, &str> = tombstoned
+            .iter()
+            .filter(|f| !f.hash.is_empty())
+            .map(|f| (f.hash.as_str(), f.rel_path.as_str()))
+            .collect();
+        let mut to_upload: Vec<(&IndexedFile, std::path::PathBuf)> = Vec::new();
+        for (f, p) in candidates {
+            if !remote_objects.contains_key(&f.rel_path) {
+                if let Some(old_rel) = moved.get(f.hash.as_str()) {
+                    let from = backend.explorer_key(&format!("{content_root}/{old_rel}"));
+                    let to = backend.explorer_key(&format!("{content_root}/{}", f.rel_path));
+                    if backend.copy_key(&from, &to).await.is_ok() {
+                        self.emit(EngineEvent::Log {
+                            level: "info".into(),
+                            message: format!(
+                                "moved '{old_rel}' → '{}' server-side (no re-upload)",
+                                f.rel_path
+                            ),
+                        });
+                        continue;
+                    }
+                }
+            }
             to_upload.push((f, p));
+        }
+
+        // Now retire tombstoned objects (skipped entirely in backup mode:
+        // deletions never propagate to the bucket).
+        if !backup_mode {
+            for f in &tombstoned {
+                let vpath = format!("{content_root}/{}", f.rel_path);
+                if let Err(e) = backend.snapshot_version(&vpath, now_ms()).await {
+                    tracing::warn!("trash snapshot {} failed: {e}", f.rel_path);
+                }
+                if let Err(e) = backend.delete_file(&content_root, &f.rel_path).await {
+                    tracing::warn!("bucket delete {} failed: {e}", f.rel_path);
+                    had_errors = true;
+                }
+            }
         }
 
         if !to_upload.is_empty() {
@@ -2010,6 +2100,7 @@ impl Engine {
     }
 
     /// Apply changed remote manifests to the local folder (the pull side).
+    #[allow(clippy::too_many_arguments)]
     async fn s3_apply_remotes(
         &self,
         backend: &Arc<S3Backend>,
@@ -2018,6 +2109,8 @@ impl Engine {
         enc_key: &Option<[u8; 32]>,
         remotes: Vec<(String, crate::transport_s3::Manifest)>,
         stats: &mut SyncStats,
+        backup_mode: bool,
+        rules: &crate::index::ScanFilter,
     ) -> Result<()> {
         for (peer_device, manifest) in remotes {
             let peer_root = manifest.root.clone();
@@ -2069,6 +2162,12 @@ impl Engine {
                 }
                 #[cfg(not(windows))]
                 let _ = &mut name_warnings;
+                // Local rules (excludes / selected subfolders) also govern
+                // what this device pulls — otherwise the scanner would
+                // tombstone what the pull just downloaded, in a loop.
+                if !rules.allows(&remote.rel_path) {
+                    continue;
+                }
                 let local = self.inner.index.get(folder_id, &remote.rel_path)?;
                 let decision = decide(local.as_ref(), &remote);
                 if matches!(
@@ -2112,6 +2211,10 @@ impl Engine {
                         }
                     }
                     SyncDecision::Delete { version } => {
+                        // Backup mode: remote deletions never touch local.
+                        if backup_mode {
+                            continue;
+                        }
                         delete_local_file(&dest)?;
                         self.record_tombstone(folder_id, &remote.rel_path, version)?;
                         stats.deleted += 1;
@@ -2141,6 +2244,9 @@ impl Engine {
                         }
                     }
                     SyncDecision::ConflictDelete { version } => {
+                        if backup_mode {
+                            continue;
+                        }
                         make_conflict_copy(&root, &remote.rel_path, &peer_device)?;
                         delete_local_file(&dest)?;
                         self.record_tombstone(folder_id, &remote.rel_path, version)?;
@@ -2224,6 +2330,34 @@ impl P2pHandler for Engine {
     fn resolve_file(&self, folder: &str, rel_path: &str) -> Option<PathBuf> {
         let root = self.folder_path(folder).ok()?;
         Some(resolve_path(&root, rel_path))
+    }
+}
+
+/// Build the scan filter for a folder from its configured rules.
+fn build_scan_filter(f: &FolderConfig) -> crate::index::ScanFilter {
+    let exclude = if f.exclude.iter().all(|p| p.trim().is_empty()) {
+        None
+    } else {
+        let mut builder = globset::GlobSetBuilder::new();
+        for pat in &f.exclude {
+            let pat = pat.trim();
+            if pat.is_empty() {
+                continue;
+            }
+            match globset::GlobBuilder::new(pat).literal_separator(false).build() {
+                Ok(glob) => {
+                    builder.add(glob);
+                }
+                Err(e) => tracing::warn!("bad exclude pattern '{pat}': {e}"),
+            }
+        }
+        builder.build().ok()
+    };
+    crate::index::ScanFilter {
+        dev_mode: f.dev_mode,
+        disguise_mode: f.disguise_mode,
+        exclude,
+        include: f.include.clone(),
     }
 }
 

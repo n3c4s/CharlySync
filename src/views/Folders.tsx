@@ -93,6 +93,49 @@ export function Folders() {
     }
   };
 
+  const [rulesDraft, setRulesDraft] = useState<{
+    id: string;
+    exclude: string;
+    include: string;
+    backup: boolean;
+  } | null>(null);
+
+  const openRules = (f: {
+    id: string;
+    exclude: string[];
+    include: string[];
+    backup_mode: boolean;
+  }) => {
+    setRulesDraft({
+      id: f.id,
+      exclude: f.exclude.join("\n"),
+      include: f.include.join("\n"),
+      backup: f.backup_mode,
+    });
+  };
+
+  const saveRules = async () => {
+    if (!rulesDraft) return;
+    const lines = (s: string) =>
+      s
+        .split("\n")
+        .map((l) => l.trim())
+        .filter(Boolean);
+    try {
+      await api.setFolderRules(
+        rulesDraft.id,
+        lines(rulesDraft.exclude),
+        lines(rulesDraft.include),
+        rulesDraft.backup,
+      );
+      setRulesDraft(null);
+      await refreshFolders();
+      toast.success(t("folders.rulesSaved"));
+    } catch (e) {
+      toast.error(String(e));
+    }
+  };
+
   const setFilters = async (
     f: { id: string; dev_mode: boolean; disguise_mode: boolean },
     patch: Partial<{ dev_mode: boolean; disguise_mode: boolean }>,
@@ -676,6 +719,75 @@ export function Folders() {
                       <p className="mt-1.5 text-[11px] text-slate-400 dark:text-slate-500">
                         {t("folders.filtersHint")}
                       </p>
+                    </div>
+
+                    <div className="mt-3 border-t border-slate-200/70 pt-2.5 dark:border-slate-700/50">
+                      {rulesDraft?.id === f.id ? (
+                        <div className="space-y-2">
+                          <label className="flex cursor-pointer items-center gap-1.5 text-xs text-slate-700 dark:text-slate-200">
+                            <input
+                              type="checkbox"
+                              checked={rulesDraft.backup}
+                              onChange={(e) =>
+                                setRulesDraft({ ...rulesDraft, backup: e.target.checked })
+                              }
+                              className="h-3.5 w-3.5 accent-indigo-500"
+                            />
+                            {t("folders.backupMode")}
+                          </label>
+                          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                            <div>
+                              <p className="mb-1 text-[11px] text-slate-500 dark:text-slate-400">
+                                {t("folders.excludeLabel")}
+                              </p>
+                              <textarea
+                                value={rulesDraft.exclude}
+                                onChange={(e) =>
+                                  setRulesDraft({ ...rulesDraft, exclude: e.target.value })
+                                }
+                                rows={3}
+                                placeholder={"*.mov\nrender/**\n*.tmp"}
+                                className="w-full rounded-md border border-slate-200 bg-white px-2 py-1.5 font-mono text-[11px] text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                              />
+                            </div>
+                            <div>
+                              <p className="mb-1 text-[11px] text-slate-500 dark:text-slate-400">
+                                {t("folders.includeLabel")}
+                              </p>
+                              <textarea
+                                value={rulesDraft.include}
+                                onChange={(e) =>
+                                  setRulesDraft({ ...rulesDraft, include: e.target.value })
+                                }
+                                rows={3}
+                                placeholder={"01_Show_File\nDocs/plantillas"}
+                                className="w-full rounded-md border border-slate-200 bg-white px-2 py-1.5 font-mono text-[11px] text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                              />
+                            </div>
+                          </div>
+                          <div className="flex justify-end gap-2">
+                            <Button
+                              variant="ghost"
+                              className="!h-6 !px-2 !text-[11px]"
+                              onClick={() => setRulesDraft(null)}
+                            >
+                              {t("common.cancel")}
+                            </Button>
+                            <Button className="!h-6 !px-2 !text-[11px]" onClick={saveRules}>
+                              {t("common.save")}
+                            </Button>
+                          </div>
+                        </div>
+                      ) : (
+                        <button
+                          onClick={() => openRules(f)}
+                          className="text-[11px] font-medium text-indigo-500 hover:text-indigo-400"
+                        >
+                          {t("folders.advancedRules")}
+                          {(f.exclude.length > 0 || f.include.length > 0 || f.backup_mode) &&
+                            " · " + t("folders.rulesActive")}
+                        </button>
+                      )}
                     </div>
                   </div>
                 )}
