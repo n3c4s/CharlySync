@@ -217,6 +217,81 @@ pub fn s3_status(engine: State<'_, Engine>) -> bool {
     engine.s3_running()
 }
 
+/// A `.blackpixel` invitation: everything a non-technical user needs to add
+/// a connection with one import. Carries the secret, so it is shared
+/// privately — ideally a connection scoped (by bucket + prefix) to the one
+/// folder being shared.
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct Invite {
+    pub kind: String,
+    pub version: u32,
+    pub name: String,
+    pub storage: S3Config,
+    pub secret: String,
+    #[serde(default)]
+    pub interval_secs: u64,
+}
+
+/// Write a `.blackpixel` invitation for one connection to `dest`.
+#[tauri::command]
+pub fn export_invite(
+    engine: State<'_, Engine>,
+    remote_id: String,
+    dest: String,
+) -> Result<(), String> {
+    let remote = engine
+        .remotes()
+        .into_iter()
+        .find(|r| r.id == remote_id)
+        .ok_or_else(|| "unknown connection".to_string())?;
+    let secret = stored_secret(&remote)?;
+    let invite = Invite {
+        kind: "blackpixel-connection".into(),
+        version: 1,
+        name: remote.name,
+        storage: remote.storage,
+        secret,
+        interval_secs: remote.interval_secs,
+    };
+    let body = serde_json::to_vec_pretty(&invite).map_err(err_string)?;
+    std::fs::write(&dest, body).map_err(err_string)
+}
+
+/// Import a `.blackpixel` invitation: add the connection and bring it online.
+#[tauri::command]
+pub async fn import_invite(engine: State<'_, Engine>, path: String) -> Result<String, String> {
+    let raw = std::fs::read(&path).map_err(err_string)?;
+    let invite: Invite = serde_json::from_slice(&raw)
+        .map_err(|_| "That file is not a valid .blackpixel invitation.".to_string())?;
+    if invite.kind != "blackpixel-connection" {
+        return Err("That file is not a Blackpixel connection invitation.".into());
+    }
+
+    let engine = engine.inner().clone();
+    // Skip if an identical connection (same bucket + prefix) already exists.
+    if let Some(existing) = engine.remotes().into_iter().find(|r| {
+        r.storage.bucket == invite.storage.bucket
+            && r.storage.prefix == invite.storage.prefix
+            && r.storage.endpoint == invite.storage.endpoint
+    }) {
+        return Ok(existing.name);
+    }
+
+    let remote = engine
+        .add_remote(invite.name.clone(), invite.storage, invite.interval_secs)
+        .map_err(err_string)?;
+    if !invite.secret.is_empty() {
+        remote_secret_entry(&remote.id)
+            .and_then(|e| e.set_password(&invite.secret))
+            .map_err(err_string)?;
+    }
+    engine
+        .connect_remote(&remote.id, &invite.secret)
+        .await
+        .map_err(err_string)?;
+    Ok(remote.name)
+}
+
 /// Every configured connection plus its live status.
 #[tauri::command]
 pub fn list_remotes(engine: State<'_, Engine>) -> Vec<charly_core::RemoteStatus> {

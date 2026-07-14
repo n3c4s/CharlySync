@@ -1,5 +1,15 @@
 import { useEffect, useState } from "react";
-import { Cloud, CloudOff, Lock, Plug, Plus, Power, Trash2 } from "lucide-react";
+import {
+  Cloud,
+  CloudOff,
+  FileDown,
+  Lock,
+  Plug,
+  Plus,
+  Power,
+  Share2,
+  Trash2,
+} from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useStore } from "../store";
 import { api } from "../lib/api";
@@ -28,6 +38,26 @@ const EMPTY_STORAGE: S3Config = {
 function RemoteCard({ remote, onChanged }: { remote: RemoteStatus; onChanged: () => void }) {
   const { t } = useTranslation();
   const [busy, setBusy] = useState(false);
+
+  const share = async () => {
+    const ok = await confirmAction({
+      title: t("settings.shareTitle", { name: remote.name }),
+      message: t("settings.shareMessage"),
+      confirmLabel: t("settings.shareConfirm"),
+    });
+    if (!ok) return;
+    const dest = await api.pickSavePath(`${remote.name}.blackpixel`);
+    if (!dest) return;
+    setBusy(true);
+    try {
+      await api.exportInvite(remote.id, dest);
+      toast.success(t("settings.shareSuccess"));
+    } catch (e) {
+      toast.error(String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const run = async (fn: () => Promise<unknown>, successKey?: string) => {
     setBusy(true);
@@ -98,6 +128,14 @@ function RemoteCard({ remote, onChanged }: { remote: RemoteStatus; onChanged: ()
               </option>
             ))}
           </select>
+          <Button
+            variant="ghost"
+            disabled={busy}
+            onClick={share}
+            title={t("settings.shareButton")}
+          >
+            <Share2 size={14} />
+          </Button>
           {remote.connected ? (
             <Button variant="ghost" disabled={busy} onClick={() => run(() => api.disconnectRemote(remote.id))}>
               {t("settings.disconnect")}
@@ -136,6 +174,18 @@ export function Settings() {
       await api.setAutostart(next);
     } catch (e) {
       setAutostart(!next);
+      toast.error(String(e));
+    }
+  };
+
+  const importInvite = async () => {
+    const path = await api.pickInvite();
+    if (!path) return;
+    try {
+      const name = await api.importInvite(path);
+      toast.success(t("settings.importSuccess", { name }));
+      await refreshTransports();
+    } catch (e) {
       toast.error(String(e));
     }
   };
@@ -236,9 +286,14 @@ export function Settings() {
           subtitle={t("settings.connectionsSubtitle")}
           action={
             !adding ? (
-              <Button onClick={() => setAdding(true)}>
-                <Plus size={15} /> {t("settings.addConnection")}
-              </Button>
+              <div className="flex gap-2">
+                <Button variant="ghost" onClick={importInvite}>
+                  <FileDown size={14} /> {t("settings.importInvite")}
+                </Button>
+                <Button onClick={() => setAdding(true)}>
+                  <Plus size={15} /> {t("settings.addConnection")}
+                </Button>
+              </div>
             ) : undefined
           }
         />

@@ -83,6 +83,9 @@ export const api = {
     secret: string,
     intervalSecs: number,
   ) => invoke<void>("add_remote", { name, config, secret, intervalSecs }),
+  exportInvite: (remoteId: string, dest: string) =>
+    invoke<void>("export_invite", { remoteId, dest }),
+  importInvite: (path: string) => invoke<string>("import_invite", { path }),
   connectRemote: (id: string) => invoke<void>("connect_remote", { id }),
   disconnectRemote: (id: string) => invoke<void>("disconnect_remote", { id }),
   removeRemote: (id: string) => invoke<void>("remove_remote", { id }),
@@ -148,6 +151,15 @@ export const api = {
     const result = await open({ multiple: true });
     if (Array.isArray(result)) return result;
     return typeof result === "string" ? [result] : [];
+  },
+
+  // Pick a .blackpixel invitation to import.
+  pickInvite: async (): Promise<string | null> => {
+    const result = await open({
+      multiple: false,
+      filters: [{ name: "Blackpixel", extensions: ["blackpixel"] }],
+    });
+    return typeof result === "string" ? result : null;
   },
 
   // Subscribe to engine events.

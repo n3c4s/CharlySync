@@ -239,6 +239,8 @@ pub fn run() {
             commands::sync_now,
             commands::s3_status,
             commands::list_remotes,
+            commands::export_invite,
+            commands::import_invite,
             commands::add_remote,
             commands::connect_remote,
             commands::disconnect_remote,
