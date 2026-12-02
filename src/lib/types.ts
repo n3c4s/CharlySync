@@ -136,3 +136,41 @@ export type EngineEvent =
   | { type: "peerSynced"; peer: string; folder_id: string; stats: SyncStats }
   | { type: "log"; level: string; message: string }
   | ({ type: "syncProgress" } & SyncProgress);
+
+// ---- Disk clone (Windows) ----------------------------------------------------
+
+export interface DriveInfo {
+  letter: string;
+  label: string;
+  fs: string;
+  total: number;
+  free: number;
+  kind: "fixed" | "removable" | "network" | "cdrom" | "other";
+  is_system: boolean;
+}
+
+export interface PhysicalDisk {
+  number: number;
+  name: string;
+  size: number;
+  partition_style: string;
+  is_boot: boolean;
+  is_system: boolean;
+  bus: string;
+}
+
+export interface CloneProgress {
+  phase: "" | "idle" | "scanning" | "copying" | "done" | "error" | "cancelled";
+  files_total: number;
+  files_done: number;
+  files_skipped: number;
+  bytes_total: number;
+  bytes_done: number;
+  verified: number;
+  verify_failed: number;
+  current: string;
+  errors: string[];
+  error_count: number;
+  source: string;
+  dest: string;
+}

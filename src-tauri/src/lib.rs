@@ -4,6 +4,7 @@
 //! Tauri commands and events. Business logic lives in `charly-core`.
 
 mod commands;
+mod disk_clone;
 
 use charly_core::Engine;
 use tauri::{
@@ -102,6 +103,7 @@ pub fn run() {
         .setup(|app| {
             let tray = setup_tray(app.handle())?;
             app.manage(tray);
+            app.manage(disk_clone::SharedCloneState::default());
             // Anchor all persistent state under the platform app-data dir,
             // e.g. %APPDATA%/one.blackpixel.sync on Windows or
             // ~/Library/Application Support/one.blackpixel.sync on macOS.
@@ -273,6 +275,13 @@ pub fn run() {
             commands::autostart_enabled,
             commands::set_autostart,
             commands::set_ui_language,
+            disk_clone::list_drives,
+            disk_clone::list_physical_disks,
+            disk_clone::start_disk_clone,
+            disk_clone::cancel_disk_clone,
+            disk_clone::clone_progress,
+            disk_clone::create_system_image,
+            disk_clone::extend_partition,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

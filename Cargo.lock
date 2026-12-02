@@ -690,7 +690,7 @@ dependencies = [
 
 [[package]]
 name = "charly-core"
-version = "0.14.0"
+version = "0.18.0"
 dependencies = [
  "anyhow",
  "blake3",
@@ -721,9 +721,10 @@ dependencies = [
 
 [[package]]
 name = "charlysync"
-version = "0.17.0"
+version = "0.18.0"
 dependencies = [
  "anyhow",
+ "blake3",
  "charly-core",
  "keyring",
  "serde",
@@ -739,6 +740,7 @@ dependencies = [
  "tracing",
  "tracing-appender",
  "tracing-subscriber",
+ "walkdir",
 ]
 
 [[package]]

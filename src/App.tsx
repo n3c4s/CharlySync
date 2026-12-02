@@ -9,6 +9,7 @@ import { Devices } from "./views/Devices";
 import { Explorer } from "./views/Explorer";
 import { Machine } from "./views/Machine";
 import { Conflicts } from "./views/Conflicts";
+import { DiskClone } from "./views/DiskClone";
 import { Settings } from "./views/Settings";
 import { ToastContainer } from "./components/Toast";
 import { ConfirmDialogHost } from "./lib/confirm";
@@ -54,6 +55,7 @@ function App() {
               {view === "explorer" && <Explorer />}
               {view === "conflicts" && <Conflicts />}
               {view === "machine" && <Machine />}
+              {view === "clone" && <DiskClone />}
               {view === "settings" && <Settings />}
             </div>
           )}

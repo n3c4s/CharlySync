@@ -3,9 +3,12 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import type {
   AppStatus,
+  CloneProgress,
   ConflictEntry,
   DeviceInfo,
+  DriveInfo,
   EngineEvent,
+  PhysicalDisk,
   FolderConfig,
   FolderStatus,
   PeerConfig,
@@ -127,6 +130,20 @@ export const api = {
     invoke<ConflictEntry[]>("list_conflicts", { folderId }),
   resolveConflict: (folderId: string, conflictRel: string, keepConflict: boolean) =>
     invoke<void>("resolve_conflict", { folderId, conflictRel, keepConflict }),
+
+  // Disk clone & migration (Windows)
+  listDrives: () => invoke<DriveInfo[]>("list_drives"),
+  listPhysicalDisks: () => invoke<PhysicalDisk[]>("list_physical_disks"),
+  startDiskClone: (source: string, dest: string, verify: boolean) =>
+    invoke<void>("start_disk_clone", { source, dest, verify }),
+  cancelDiskClone: () => invoke<void>("cancel_disk_clone"),
+  cloneProgress: () => invoke<CloneProgress>("clone_progress"),
+  createSystemImage: (target: string) =>
+    invoke<string>("create_system_image", { target }),
+  extendPartition: (letter: string) =>
+    invoke<string>("extend_partition", { letter }),
+  onCloneEvent: (handler: (event: CloneProgress) => void): Promise<UnlistenFn> =>
+    listen<CloneProgress>("clone-event", (e) => handler(e.payload)),
 
   // OS integration
   autostartEnabled: () => invoke<boolean>("autostart_enabled"),

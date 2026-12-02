@@ -1,5 +1,6 @@
 import {
   Cloud,
+  HardDrive,
   LayoutDashboard,
   Laptop,
   Folder,
@@ -24,6 +25,7 @@ export type View =
   | "explorer"
   | "conflicts"
   | "machine"
+  | "clone"
   | "settings";
 
 export function Sidebar({
@@ -46,6 +48,7 @@ export function Sidebar({
     { id: "devices", label: t("sidebar.nav.devices"), icon: <MonitorSmartphone size={16} /> },
     { id: "conflicts", label: t("sidebar.nav.conflicts"), icon: <GitMerge size={16} /> },
     { id: "machine", label: t("sidebar.nav.machine"), icon: <Laptop size={16} /> },
+    { id: "clone", label: t("sidebar.nav.clone"), icon: <HardDrive size={16} /> },
   ];
 
   const itemClass = (active: boolean) =>
