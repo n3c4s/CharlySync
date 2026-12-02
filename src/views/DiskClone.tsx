@@ -167,7 +167,7 @@ export function DiskClone() {
   }
 
   const selectClass =
-    "h-8 w-full rounded-md border border-slate-200 bg-white px-2 text-[13px] text-slate-900 outline-none focus:border-spray dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100";
+    "h-8 w-full border-2 border-line bg-surface px-2 text-[13px] text-fg outline-none focus:border-spray";
   const pct =
     progress && progress.bytes_total > 0
       ? Math.min(100, (progress.bytes_done / progress.bytes_total) * 100)
@@ -189,15 +189,15 @@ export function DiskClone() {
       <Card className="space-y-4 p-4">
         <div className="flex items-center gap-2">
           <Copy size={15} className="text-spray" />
-          <p className="text-[13px] font-semibold text-slate-900 dark:text-slate-100">
+          <p className="text-[13px] font-semibold text-fg">
             {t("clone.dataTitle")}
           </p>
         </div>
-        <p className="text-xs text-slate-500 dark:text-slate-400">{t("clone.dataHint")}</p>
+        <p className="text-xs text-fg-mute">{t("clone.dataHint")}</p>
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
-            <label className="mb-1 block text-xs text-slate-500 dark:text-slate-400">
+            <label className="mb-1 block text-xs text-fg-mute">
               {t("clone.sourceLabel")}
             </label>
             <select
@@ -218,7 +218,7 @@ export function DiskClone() {
             </select>
           </div>
           <div>
-            <label className="mb-1 block text-xs text-slate-500 dark:text-slate-400">
+            <label className="mb-1 block text-xs text-fg-mute">
               {t("clone.destLabel")}
             </label>
             <div className="flex gap-2">
@@ -240,7 +240,7 @@ export function DiskClone() {
                     ))}
                 </select>
               ) : (
-                <p className="flex h-8 min-w-0 flex-1 items-center truncate rounded-md border border-slate-200 bg-slate-50 px-2 text-[12px] text-slate-700 dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-300">
+                <p className="flex h-8 min-w-0 flex-1 items-center truncate border-2 border-line bg-surface px-2 text-[12px] text-fg">
                   {customDest}
                 </p>
               )}
@@ -259,7 +259,7 @@ export function DiskClone() {
         </div>
 
         {source && (drives ?? []).find((d) => d.letter === source)?.is_system && (
-          <div className="flex items-start gap-2 rounded-md border border-amber-300/60 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300">
+          <div className="flex items-start gap-2 border-2 border-warn/60 bg-warn px-3 py-2 text-xs text-warn">
             <AlertTriangle size={14} className="mt-0.5 shrink-0" />
             {t("clone.systemSourceWarning")}
           </div>
@@ -269,11 +269,11 @@ export function DiskClone() {
           <div className="flex items-center gap-2.5">
             <Toggle checked={verify} onChange={setVerify} label={t("clone.verify")} />
             <div>
-              <p className="text-[13px] text-slate-800 dark:text-slate-200">
-                <ShieldCheck size={13} className="mr-1 inline text-emerald-500" />
+              <p className="text-[13px] text-fg">
+                <ShieldCheck size={13} className="mr-1 inline text-term" />
                 {t("clone.verify")}
               </p>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              <p className="text-[11px] text-fg-mute">
                 {t("clone.verifyHint")}
               </p>
             </div>
@@ -291,9 +291,9 @@ export function DiskClone() {
 
         {/* Progress */}
         {progress && progress.phase !== "idle" && progress.phase !== "" && (
-          <div className="space-y-2 rounded-lg border border-slate-200 p-3 dark:border-slate-800">
+          <div className="space-y-2 border-2 border-line p-3">
             <div className="flex items-center justify-between text-[12px]">
-              <p className="font-medium text-slate-800 dark:text-slate-200">
+              <p className="font-medium text-fg">
                 {progress.phase === "scanning" && (
                   <>
                     <RefreshCw size={12} className="mr-1.5 inline animate-spin" />
@@ -307,22 +307,22 @@ export function DiskClone() {
                   </>
                 )}
                 {progress.phase === "done" && (
-                  <span className="text-emerald-600 dark:text-emerald-400">
+                  <span className="text-term">
                     <CheckCircle2 size={13} className="mr-1.5 inline" />
                     {t("clone.phaseDone")}
                   </span>
                 )}
                 {progress.phase === "error" && (
-                  <span className="text-amber-600 dark:text-amber-400">
+                  <span className="text-warn">
                     <AlertTriangle size={13} className="mr-1.5 inline" />
                     {t("clone.phaseErrors", { count: progress.error_count })}
                   </span>
                 )}
                 {progress.phase === "cancelled" && (
-                  <span className="text-slate-500">{t("clone.phaseCancelled")}</span>
+                  <span className="text-fg-mute">{t("clone.phaseCancelled")}</span>
                 )}
               </p>
-              <p className="text-slate-500 dark:text-slate-400">
+              <p className="text-fg-mute">
                 {formatBytes(progress.bytes_done)} / {formatBytes(progress.bytes_total)}
                 {eta && (
                   <span className="ml-2">
@@ -331,19 +331,19 @@ export function DiskClone() {
                 )}
               </p>
             </div>
-            <div className="h-2 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+            <div className="h-2 overflow-hidden bg-surface-2">
               <div
-                className={`h-full rounded-full transition-all ${
+                className={`h-full  transition-all ${
                   progress.phase === "done"
-                    ? "bg-emerald-500"
+                    ? "bg-term"
                     : progress.phase === "error"
-                      ? "bg-amber-500"
-                      : "bg-spray/100"
+                      ? "bg-warn"
+                      : "bg-spray"
                 }`}
                 style={{ width: `${progress.phase === "scanning" ? 100 : pct}%` }}
               />
             </div>
-            <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-slate-500 dark:text-slate-400">
+            <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-fg-mute">
               <span>
                 {t("clone.statFiles", {
                   done: progress.files_done.toLocaleString(),
@@ -354,23 +354,23 @@ export function DiskClone() {
                 <span>{t("clone.statSkipped", { count: progress.files_skipped })}</span>
               )}
               {progress.verified > 0 && (
-                <span className="text-emerald-600 dark:text-emerald-400">
+                <span className="text-term">
                   {t("clone.statVerified", { count: progress.verified })}
                 </span>
               )}
               {progress.verify_failed > 0 && (
-                <span className="text-rose-500">
+                <span className="text-spray">
                   {t("clone.statVerifyFailed", { count: progress.verify_failed })}
                 </span>
               )}
             </div>
             {running && progress.current && (
-              <p className="truncate text-[11px] text-slate-400 dark:text-slate-500">
+              <p className="truncate text-[11px] text-fg-mute">
                 {progress.current}
               </p>
             )}
             {progress.errors.length > 0 && (
-              <details className="text-[11px] text-slate-500 dark:text-slate-400">
+              <details className="text-[11px] text-fg-mute">
                 <summary className="cursor-pointer select-none">
                   {t("clone.errorList", { count: progress.error_count })}
                 </summary>
@@ -391,29 +391,29 @@ export function DiskClone() {
       <Card className="space-y-4 p-4">
         <div className="flex items-center gap-2">
           <Cpu size={15} className="text-spray" />
-          <p className="text-[13px] font-semibold text-slate-900 dark:text-slate-100">
+          <p className="text-[13px] font-semibold text-fg">
             {t("clone.systemTitle")}
           </p>
         </div>
-        <p className="text-xs text-slate-500 dark:text-slate-400">
+        <p className="text-xs text-fg-mute">
           {t("clone.systemHint", { drive: systemDrive?.letter ?? "C:" })}
         </p>
 
         {disks.length > 0 && (
-          <ul className="divide-y divide-slate-50 rounded-lg border border-slate-100 dark:divide-slate-800/60 dark:border-slate-800">
+          <ul className="divide-y divide-line border-2 border-line">
             {disks.map((d) => (
               <li key={d.number} className="flex items-center gap-3 px-3 py-2">
-                <HardDrive size={14} className="shrink-0 text-slate-400" />
+                <HardDrive size={14} className="shrink-0 text-fg-mute" />
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-[13px] text-slate-800 dark:text-slate-200">
+                  <p className="truncate text-[13px] text-fg">
                     {t("clone.diskN", { n: d.number })} · {d.name}
                   </p>
-                  <p className="text-[11px] text-slate-400 dark:text-slate-500">
+                  <p className="text-[11px] text-fg-mute">
                     {formatBytes(d.size)} · {d.bus} · {d.partition_style}
                   </p>
                 </div>
                 {(d.is_boot || d.is_system) && (
-                  <span className="shrink-0 rounded-full bg-spray/100/10 px-2 py-0.5 text-[11px] font-medium text-spray">
+                  <span className="shrink-0 bg-spray/10 px-2 py-0.5 text-[11px] font-medium text-spray">
                     {t("clone.bootDisk")}
                   </span>
                 )}
@@ -422,16 +422,16 @@ export function DiskClone() {
           </ul>
         )}
 
-        <ol className="list-decimal space-y-1 pl-5 text-xs text-slate-600 dark:text-slate-300">
+        <ol className="list-decimal space-y-1 pl-5 text-xs text-fg-dim">
           <li>{t("clone.step1")}</li>
           <li>{t("clone.step2")}</li>
           <li>{t("clone.step3")}</li>
         </ol>
 
         {/* Create system image */}
-        <div className="flex flex-wrap items-end gap-2 rounded-lg border border-slate-100 p-3 dark:border-slate-800">
+        <div className="flex flex-wrap items-end gap-2 border-2 border-line p-3">
           <div className="min-w-52 flex-1">
-            <label className="mb-1 block text-xs text-slate-500 dark:text-slate-400">
+            <label className="mb-1 block text-xs text-fg-mute">
               {t("clone.imageTargetLabel")}
             </label>
             <select
@@ -458,15 +458,15 @@ export function DiskClone() {
             )}
             {imaging ? t("clone.imaging") : t("clone.imageButton")}
           </Button>
-          <p className="w-full text-[11px] text-slate-400 dark:text-slate-500">
+          <p className="w-full text-[11px] text-fg-mute">
             {t("clone.imageHint")}
           </p>
         </div>
 
         {/* Extend partition */}
-        <div className="flex flex-wrap items-end gap-2 rounded-lg border border-slate-100 p-3 dark:border-slate-800">
+        <div className="flex flex-wrap items-end gap-2 border-2 border-line p-3">
           <div className="min-w-52 flex-1">
-            <label className="mb-1 block text-xs text-slate-500 dark:text-slate-400">
+            <label className="mb-1 block text-xs text-fg-mute">
               {t("clone.extendLabel")}
             </label>
             <select
@@ -489,12 +489,12 @@ export function DiskClone() {
             {extending ? <RefreshCw size={14} className="animate-spin" /> : <Expand size={14} />}
             {t("clone.extendButton")}
           </Button>
-          <p className="w-full text-[11px] text-slate-400 dark:text-slate-500">
+          <p className="w-full text-[11px] text-fg-mute">
             {t("clone.extendHint")}
           </p>
         </div>
 
-        <p className="text-[11px] leading-4 text-slate-400 dark:text-slate-500">
+        <p className="text-[11px] leading-4 text-fg-mute">
           {t("clone.bootableNote")}
         </p>
       </Card>

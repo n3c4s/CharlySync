@@ -1,13 +1,17 @@
 import { CheckCircle2, XCircle, Info, X } from "lucide-react";
 import { useToastStore, type ToastType } from "../lib/toast";
 
-const styles: Record<ToastType, string> = {
-  success:
-    "border-emerald-500/30 bg-emerald-50 text-emerald-800 dark:bg-emerald-500/10 dark:text-emerald-200",
-  error:
-    "border-rose-500/30 bg-rose-50 text-rose-800 dark:bg-rose-500/10 dark:text-rose-200",
-  info:
-    "border-spray/30 bg-spray/10 text-spray dark:bg-spray/100/10 dark:text-spray",
+/** Title-bar treatment per severity, in the house error-dialog language. */
+const bars: Record<ToastType, string> = {
+  success: "bg-term text-ink",
+  error: "bg-spray text-white",
+  info: "bg-fg text-bg",
+};
+
+const codes: Record<ToastType, string> = {
+  success: "OK_200",
+  error: "ERR_500",
+  info: "LOG_001",
 };
 
 const icons: Record<ToastType, typeof CheckCircle2> = {
@@ -22,22 +26,32 @@ export function ToastContainer() {
   if (toasts.length === 0) return null;
 
   return (
-    <div className="pointer-events-none fixed bottom-5 right-5 z-50 flex w-80 flex-col gap-2">
+    <div className="pointer-events-none fixed bottom-5 right-5 z-50 flex w-80 flex-col gap-2.5">
       {toasts.map((t) => {
         const Icon = icons[t.type];
         return (
           <div
             key={t.id}
-            className={`pointer-events-auto flex items-start gap-2.5 rounded-xl border px-3.5 py-3 text-sm shadow-lg shadow-black/10 backdrop-blur animate-toast-in ${styles[t.type]}`}
+            className="animate-toast-in pointer-events-auto border-2 border-line bg-surface shadow-hard"
           >
-            <Icon size={17} className="mt-0.5 shrink-0" />
-            <p className="flex-1 leading-snug">{t.message}</p>
-            <button
-              onClick={() => dismissToast(t.id)}
-              className="shrink-0 opacity-60 hover:opacity-100"
+            <div
+              className={`flex items-center justify-between gap-2 px-2 py-1 ${bars[t.type]}`}
             >
-              <X size={14} />
-            </button>
+              <span className="flex items-center gap-1.5 font-mono text-[9px] uppercase tracking-[0.18em]">
+                <Icon size={11} />
+                {codes[t.type]}
+              </span>
+              <button
+                onClick={() => dismissToast(t.id)}
+                className="shrink-0"
+                aria-label="dismiss"
+              >
+                <X size={12} />
+              </button>
+            </div>
+            <p className="px-3 py-2.5 font-mono text-[11px] leading-relaxed text-fg">
+              {t.message}
+            </p>
           </div>
         );
       })}

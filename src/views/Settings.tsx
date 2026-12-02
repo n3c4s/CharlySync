@@ -88,24 +88,24 @@ function RemoteCard({ remote, onChanged }: { remote: RemoteStatus; onChanged: ()
       <div className="flex items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-3">
           <div
-            className={`grid h-10 w-10 shrink-0 place-items-center rounded-lg ${
+            className={`grid h-10 w-10 shrink-0 place-items-center  ${
               remote.connected
-                ? "bg-emerald-500/15 text-emerald-500"
-                : "bg-slate-100 text-slate-400 dark:bg-slate-800 dark:text-slate-500"
+                ? "bg-term/15 text-term"
+                : "bg-surface-2 text-fg-mute"
             }`}
           >
             {remote.connected ? <Cloud size={18} /> : <CloudOff size={18} />}
           </div>
           <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <p className="truncate text-sm font-semibold text-slate-900 dark:text-slate-100">
+              <p className="truncate text-sm font-semibold text-fg">
                 {remote.name}
               </p>
               <Badge tone={remote.connected ? "green" : "slate"}>
                 {remote.connected ? t("settings.remoteOnline") : t("settings.remoteOffline")}
               </Badge>
             </div>
-            <p className="truncate text-xs text-slate-500 dark:text-slate-500">
+            <p className="truncate text-xs text-fg-mute">
               {t(`settings.provider_${remote.storage.provider}`)}
               {remote.storage.bucket && ` · ${remote.storage.bucket}`}
               {remote.storage.endpoint && ` · ${remote.storage.endpoint}`}
@@ -119,7 +119,7 @@ function RemoteCard({ remote, onChanged }: { remote: RemoteStatus; onChanged: ()
               run(() => api.setRemoteInterval(remote.id, Number(e.target.value)), "settings.intervalSaved")
             }
             disabled={busy}
-            className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+            className="border-2 border-line bg-surface px-2 py-1.5 text-xs text-fg"
             title={t("settings.intervalTitle")}
           >
             {INTERVALS.map((i) => (
@@ -265,13 +265,13 @@ export function Settings() {
           <div className="flex items-center gap-3">
             <Power
               size={18}
-              className={autostart ? "text-emerald-500 dark:text-emerald-400" : "text-slate-400 dark:text-slate-500"}
+              className={autostart ? "text-term" : "text-fg-mute"}
             />
             <div>
-              <p className="text-sm font-medium text-slate-900 dark:text-slate-100">
+              <p className="text-sm font-medium text-fg">
                 {t("settings.autostart")}
               </p>
-              <p className="text-xs text-slate-500 dark:text-slate-500">
+              <p className="text-xs text-fg-mute">
                 {autostart ? t("common.enabled") : t("common.disabled")}
               </p>
             </div>
@@ -299,7 +299,7 @@ export function Settings() {
         />
         <div className="space-y-3">
           {remotes.length === 0 && !adding && (
-            <Card className="p-6 text-center text-sm text-slate-500 dark:text-slate-400">
+            <Card className="p-6 text-center text-sm text-fg-mute">
               {t("settings.noConnections")}
             </Card>
           )}
@@ -311,7 +311,7 @@ export function Settings() {
             <Card className="space-y-3 p-4">
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
-                  <label className="mb-1 block text-xs text-slate-500 dark:text-slate-400">
+                  <label className="mb-1 block text-xs text-fg-mute">
                     {t("settings.connectionName")}
                   </label>
                   <Input
@@ -321,13 +321,13 @@ export function Settings() {
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs text-slate-500 dark:text-slate-400">
+                  <label className="mb-1 block text-xs text-fg-mute">
                     {t("settings.intervalTitle")}
                   </label>
                   <select
                     value={interval}
                     onChange={(e) => setIntervalSecs(Number(e.target.value))}
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                    className="w-full border-2 border-line bg-surface px-3 py-2 text-sm text-fg"
                   >
                     {INTERVALS.map((i) => (
                       <option key={i.secs} value={i.secs}>
@@ -338,27 +338,27 @@ export function Settings() {
                 </div>
               </div>
               <div>
-                <label className="mb-1 block text-xs text-slate-500 dark:text-slate-400">
+                <label className="mb-1 block text-xs text-fg-mute">
                   {t("settings.provider")}
                 </label>
                 <select
                   value={storage.provider}
                   onChange={(e) => set({ provider: e.target.value as S3Config["provider"] })}
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                  className="w-full border-2 border-line bg-surface px-3 py-2 text-sm text-fg"
                 >
                   <option value="s3">{t("settings.providerS3")}</option>
                   <option value="gcs">{t("settings.providerGcs")}</option>
                   <option value="azure">{t("settings.providerAzure")}</option>
                   <option value="webdav">{t("settings.providerWebdav")}</option>
                 </select>
-                <p className="mt-1 text-xs text-slate-400 dark:text-slate-600">
+                <p className="mt-1 text-xs text-fg-mute">
                   {t(`settings.providerHint_${storage.provider}`)}
                 </p>
               </div>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 {storage.provider !== "webdav" && (
                   <div>
-                    <label className="mb-1 block text-xs text-slate-500 dark:text-slate-400">
+                    <label className="mb-1 block text-xs text-fg-mute">
                       {storage.provider === "azure" ? t("settings.container") : t("settings.bucket")}
                     </label>
                     <Input value={storage.bucket} onChange={(e) => set({ bucket: e.target.value })} placeholder="mi-bucket" />
@@ -366,7 +366,7 @@ export function Settings() {
                 )}
                 {storage.provider === "s3" && (
                   <div>
-                    <label className="mb-1 block text-xs text-slate-500 dark:text-slate-400">
+                    <label className="mb-1 block text-xs text-fg-mute">
                       {t("settings.region")}
                     </label>
                     <Input value={storage.region} onChange={(e) => set({ region: e.target.value })} placeholder="us-east-005" />
@@ -374,7 +374,7 @@ export function Settings() {
                 )}
                 {(storage.provider === "s3" || storage.provider === "webdav") && (
                   <div>
-                    <label className="mb-1 block text-xs text-slate-500 dark:text-slate-400">
+                    <label className="mb-1 block text-xs text-fg-mute">
                       {storage.provider === "webdav" ? t("settings.webdavUrl") : t("settings.endpoint")}
                     </label>
                     <Input
@@ -389,13 +389,13 @@ export function Settings() {
                   </div>
                 )}
                 <div>
-                  <label className="mb-1 block text-xs text-slate-500 dark:text-slate-400">
+                  <label className="mb-1 block text-xs text-fg-mute">
                     {t("settings.prefix")}
                   </label>
                   <Input value={storage.prefix} onChange={(e) => set({ prefix: e.target.value })} placeholder="charlysync" />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs text-slate-500 dark:text-slate-400">
+                  <label className="mb-1 block text-xs text-fg-mute">
                     {storage.provider === "gcs"
                       ? t("settings.gcsKeyPath")
                       : storage.provider === "azure"
@@ -408,9 +408,9 @@ export function Settings() {
                 </div>
                 {storage.provider !== "gcs" && (
                   <div>
-                    <label className="mb-1 block text-xs text-slate-500 dark:text-slate-400">
+                    <label className="mb-1 block text-xs text-fg-mute">
                       {storage.provider === "webdav" ? t("settings.password") : t("settings.secretKey")}
-                      <span className="ml-1 text-slate-400 dark:text-slate-600">{t("settings.secretKeyHint")}</span>
+                      <span className="ml-1 text-fg-mute">{t("settings.secretKeyHint")}</span>
                     </label>
                     <Input type="password" value={secret} onChange={(e) => setSecret(e.target.value)} />
                   </div>
@@ -442,7 +442,7 @@ export function Settings() {
         />
         <Card className="space-y-3 p-4">
           <div>
-            <label className="mb-1 block text-xs text-slate-500 dark:text-slate-400">
+            <label className="mb-1 block text-xs text-fg-mute">
               {t("settings.e2eKeyLabel")}
             </label>
             <div className="flex gap-2">
@@ -457,7 +457,7 @@ export function Settings() {
               </Button>
             </div>
           </div>
-          <p className="text-xs text-amber-600 dark:text-amber-400">
+          <p className="text-xs text-warn">
             {t("settings.e2eWarning")}
           </p>
         </Card>

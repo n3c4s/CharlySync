@@ -8,7 +8,7 @@ import {
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useStore } from "../store";
-import { Card } from "../components/ui";
+import { Card, Caret, WindowCard } from "../components/ui";
 import { MiniBarChart } from "../components/MiniBarChart";
 import { formatBytes, relativeTime } from "../lib/format";
 
@@ -34,30 +34,40 @@ export function Dashboard() {
   const recentError = logs.find(
     (l) => l.level === "error" && Date.now() - l.ts < 10 * 60_000,
   );
+  // The banner speaks the site's language: a window that crashed, with a fake
+  // error code and a shell line underneath.
   const hero = progress
     ? {
-        icon: <RefreshCw size={30} className="animate-spin" />,
-        bg: "from-spray via-spray to-[#b8126a]",
+        icon: <RefreshCw size={28} className="animate-spin" />,
+        code: "RUN 0x5YNC",
+        exe: "transfer.exe",
+        tone: "spray" as const,
         title: t("dashboard.heroSyncing"),
         sub: progress.current_file,
       }
     : recentError
       ? {
-          icon: <AlertTriangle size={30} />,
-          bg: "from-amber-500 to-orange-600",
+          icon: <AlertTriangle size={28} />,
+          code: "ERR 0xDEAD",
+          exe: "sync.exe",
+          tone: "spray" as const,
           title: t("dashboard.heroAttention"),
           sub: recentError.message,
         }
       : !s3Online && !p2pOnline
         ? {
-            icon: <CloudOff size={30} />,
-            bg: "from-slate-500 to-slate-600",
+            icon: <CloudOff size={28} />,
+            code: "ERR 0xDARK",
+            exe: "uplink.exe",
+            tone: "ink" as const,
             title: t("dashboard.heroOffline"),
             sub: t("dashboard.heroOfflineSub"),
           }
         : {
-            icon: <CheckCircle2 size={30} />,
-            bg: "from-emerald-500 to-teal-600",
+            icon: <CheckCircle2 size={28} />,
+            code: "OK 0x200",
+            exe: "sneakernet.exe",
+            tone: "ink" as const,
             title: t("dashboard.heroSafe"),
             sub: t("dashboard.heroSafeSub", {
               folders: folders.length,
@@ -81,48 +91,47 @@ export function Dashboard() {
   return (
     <div className="space-y-4">
       {/* Health banner */}
-      <div
-        className={`relative overflow-hidden rounded-xl bg-gradient-to-br ${hero.bg} px-6 py-6 text-white shadow-lg`}
+      <WindowCard
+        code={hero.code}
+        title={hero.exe}
+        tone={hero.tone}
+        className="shadow-hard"
       >
-        <div className="pointer-events-none absolute -right-8 -top-10 h-44 w-44 rounded-full bg-white/10 blur-2xl" />
-        <div className="pointer-events-none absolute -bottom-14 right-24 h-36 w-36 rounded-full bg-black/10 blur-2xl" />
-        <div className="relative flex items-center gap-5">
-          <div className="grid h-16 w-16 shrink-0 place-items-center rounded-2xl bg-white/15 backdrop-blur">
+        <div className="flex items-center gap-5 px-5 py-5">
+          <div className="grid h-14 w-14 shrink-0 place-items-center border-2 border-line text-spray">
             {hero.icon}
           </div>
           <div className="min-w-0">
-            <p className="text-xl font-semibold tracking-tight">{hero.title}</p>
-            <p className="mt-0.5 truncate text-[13px] text-white/75">{hero.sub}</p>
+            <p className="xp-cond text-[30px] text-fg">{hero.title}</p>
+            <p className="mt-1.5 truncate font-mono text-[11px] text-fg-mute">
+              <span className="text-spray">&gt;</span> {hero.sub}
+              <Caret />
+            </p>
           </div>
-          <div className="ml-auto hidden shrink-0 items-center gap-5 text-right sm:flex">
-            <div>
-              <p className="flex items-center justify-end gap-1 text-sm font-semibold">
-                <ArrowUp size={13} /> {formatBytes(sessionUploaded)}
-              </p>
-              <p className="text-[11px] uppercase tracking-wide text-white/60">
-                {t("dashboard.trafficUp")}
-              </p>
-            </div>
-            <div>
-              <p className="flex items-center justify-end gap-1 text-sm font-semibold">
-                <ArrowDown size={13} /> {formatBytes(sessionDownloaded)}
-              </p>
-              <p className="text-[11px] uppercase tracking-wide text-white/60">
-                {t("dashboard.trafficDown")}
-              </p>
-            </div>
+          <div className="ml-auto hidden shrink-0 items-stretch gap-0 text-right sm:flex">
+            {[
+              { icon: <ArrowUp size={12} />, value: sessionUploaded, label: t("dashboard.trafficUp") },
+              { icon: <ArrowDown size={12} />, value: sessionDownloaded, label: t("dashboard.trafficDown") },
+            ].map((item) => (
+              <div key={item.label} className="border-l-2 border-line-soft px-4">
+                <p className="flex items-center justify-end gap-1 font-mono text-[13px] tabular-nums text-fg">
+                  {item.icon} {formatBytes(item.value)}
+                </p>
+                <p className="label-mono mt-1 text-fg-mute">{item.label}</p>
+              </div>
+            ))}
           </div>
         </div>
-      </div>
+      </WindowCard>
 
       {/* Stat strip */}
-      <Card className="grid grid-cols-2 divide-slate-100 sm:grid-cols-4 sm:divide-x dark:divide-slate-800">
-        {stats.map((s) => (
+      <Card className="grid grid-cols-2 divide-line-soft sm:grid-cols-4 sm:divide-x-2">
+        {stats.map((s, i) => (
           <div key={s.label} className="px-4 py-3">
-            <p className="text-[11px] font-medium uppercase tracking-wide text-slate-400 dark:text-slate-500">
-              {s.label}
+            <p className="label-mono text-fg-mute">
+              <span className="text-spray">{String(i + 1).padStart(2, "0")}</span> {s.label}
             </p>
-            <p className="mt-0.5 truncate text-[15px] font-semibold tabular-nums text-slate-900 dark:text-slate-100">
+            <p className="mt-1.5 truncate font-mono text-[15px] tabular-nums text-fg">
               {s.value}
             </p>
           </div>
@@ -131,12 +140,12 @@ export function Dashboard() {
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-5">
         <Card className="lg:col-span-2">
-          <p className="border-b border-slate-100 px-4 py-2.5 text-[13px] font-semibold text-slate-700 dark:border-slate-800 dark:text-slate-200">
+          <p className="label-mono border-b-2 border-line px-4 py-2.5 text-fg">
             {t("dashboard.activityChart")}
           </p>
           <div className="p-4">
             {syncHistory.length === 0 ? (
-              <p className="py-6 text-center text-xs text-slate-400 dark:text-slate-500">
+              <p className="py-6 text-center font-mono text-[11px] text-fg-mute">
                 {t("dashboard.noChartData")}
               </p>
             ) : (
@@ -156,30 +165,36 @@ export function Dashboard() {
         </Card>
 
         <Card className="lg:col-span-3">
-          <p className="border-b border-slate-100 px-4 py-2.5 text-[13px] font-semibold text-slate-700 dark:border-slate-800 dark:text-slate-200">
+          <p className="label-mono border-b-2 border-line px-4 py-2.5 text-fg">
             {t("dashboard.activity")}
           </p>
           {logs.length === 0 ? (
-            <p className="px-4 py-8 text-center text-xs text-slate-400 dark:text-slate-500">
+            <p className="px-4 py-8 text-center font-mono text-[11px] text-fg-mute">
               {t("dashboard.noActivity")}
             </p>
           ) : (
-            <ul className="max-h-72 divide-y divide-slate-50 overflow-y-auto dark:divide-slate-800/60">
+            /* Read as a tail -f, severity stencilled in the gutter. */
+            <ul className="max-h-72 divide-y divide-line-soft overflow-y-auto">
               {logs.slice(0, 20).map((log, i) => (
-                <li key={i} className="flex items-center gap-2.5 px-4 py-2 text-[13px]">
+                <li
+                  key={i}
+                  className="flex items-center gap-2.5 px-4 py-1.5 font-mono text-[11px]"
+                >
                   <span
-                    className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                    className={`shrink-0 tracking-[0.1em] ${
                       log.level === "warn"
-                        ? "bg-amber-400"
+                        ? "text-warn"
                         : log.level === "error"
-                          ? "bg-rose-500"
-                          : "bg-emerald-400"
+                          ? "text-spray"
+                          : "text-term"
                     }`}
-                  />
-                  <span className="min-w-0 flex-1 truncate text-slate-600 dark:text-slate-300">
+                  >
+                    {log.level === "warn" ? "[!]" : log.level === "error" ? "[x]" : "[+]"}
+                  </span>
+                  <span className="min-w-0 flex-1 truncate text-fg-dim">
                     {log.message}
                   </span>
-                  <span className="shrink-0 text-[11px] tabular-nums text-slate-400 dark:text-slate-600">
+                  <span className="shrink-0 tabular-nums text-fg-mute">
                     {relativeTime(log.ts)}
                   </span>
                 </li>

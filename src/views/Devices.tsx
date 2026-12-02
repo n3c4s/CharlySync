@@ -109,24 +109,24 @@ export function Devices() {
         />
         <Card className="space-y-4 p-4">
           <div>
-            <p className="mb-1 text-xs text-slate-500 dark:text-slate-400">
+            <p className="mb-1 text-xs text-fg-mute">
               {t("devices.nodeIdLabel")}
             </p>
             <div className="flex items-center gap-2">
-              <code className="flex-1 truncate rounded-lg bg-slate-100 px-3 py-2 text-xs text-spray dark:bg-slate-950 dark:text-spray">
+              <code className="flex-1 truncate bg-surface-2 px-3 py-2 text-xs text-spray">
                 {device?.node_id ?? "…"}
               </code>
               {device?.node_id && <CopyButton value={device.node_id} />}
             </div>
           </div>
 
-          <div className="border-t border-slate-200 pt-4 dark:border-slate-800">
-            <p className="mb-1 flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
+          <div className="border-t-2 border-line pt-4">
+            <p className="mb-1 flex items-center gap-1.5 text-xs text-fg-mute">
               <KeyRound size={13} /> {t("devices.clusterLabel")}
             </p>
             {device?.has_cluster ? (
               <div className="flex items-center gap-2">
-                <code className="flex-1 truncate rounded-lg bg-slate-100 px-3 py-2 text-xs text-emerald-600 dark:bg-slate-950 dark:text-emerald-200">
+                <code className="flex-1 truncate bg-surface-2 px-3 py-2 text-xs text-term">
                   {device.cluster_code}
                 </code>
                 {device.cluster_code && <CopyButton value={device.cluster_code} />}
@@ -135,12 +135,12 @@ export function Devices() {
 
             {device?.has_cluster && (
               <div className="mt-4">
-                <p className="mb-1 text-xs text-slate-500 dark:text-slate-400">
+                <p className="mb-1 text-xs text-fg-mute">
                   {t("devices.inviteLabel")}
                 </p>
                 {invite ? (
                   <div className="flex items-center gap-2">
-                    <code className="flex-1 truncate rounded-lg bg-slate-100 px-3 py-2 font-mono text-xs text-spray dark:bg-slate-950">
+                    <code className="flex-1 truncate bg-surface-2 px-3 py-2 font-mono text-xs text-spray">
                       {invite}
                     </code>
                     <CopyButton value={invite} />
@@ -150,7 +150,7 @@ export function Devices() {
                     {t("devices.inviteShow")}
                   </Button>
                 )}
-                <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-500">
+                <p className="mt-1.5 text-[11px] text-fg-mute">
                   {t("devices.inviteHint")}
                 </p>
               </div>
@@ -197,7 +197,7 @@ export function Devices() {
               <Plus size={15} /> {t("devices.pair")}
             </Button>
           </div>
-          {error && <p className="text-xs text-rose-500 dark:text-rose-400">{error}</p>}
+          {error && <p className="text-xs text-spray">{error}</p>}
         </Card>
 
         {peers.length > 1 && (
@@ -218,19 +218,19 @@ export function Devices() {
               hint={t("devices.emptyHint")}
             />
           ) : filtered.length === 0 ? (
-            <p className="py-6 text-center text-sm text-slate-500 dark:text-slate-500">
+            <p className="py-6 text-center text-sm text-fg-mute">
               {t("devices.noResults")}
             </p>
           ) : (
             filtered.map((p) => (
               <Card key={p.node_id} className="flex items-center justify-between p-3.5">
                 <div className="flex items-center gap-3">
-                  <div className="grid h-9 w-9 place-items-center rounded-lg bg-slate-100 text-spray dark:bg-slate-800 dark:text-spray">
+                  <div className="grid h-9 w-9 place-items-center bg-surface-2 text-spray">
                     <MonitorSmartphone size={18} />
                   </div>
                   <div>
-                    <p className="text-sm font-medium text-slate-900 dark:text-slate-100">{p.label}</p>
-                    <p className="text-xs text-slate-500 dark:text-slate-500">{shortId(p.node_id, 22)}</p>
+                    <p className="text-sm font-medium text-fg">{p.label}</p>
+                    <p className="text-xs text-fg-mute">{shortId(p.node_id, 22)}</p>
                   </div>
                 </div>
                 <div className="flex items-center gap-2">

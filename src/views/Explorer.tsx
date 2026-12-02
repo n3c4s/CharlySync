@@ -216,18 +216,18 @@ export function Explorer() {
           if (e.key === "Enter") submitRename(name, isDir);
           if (e.key === "Escape") setRenaming(null);
         }}
-        className="min-w-0 flex-1 rounded-md border border-spray bg-white px-2 py-1 text-sm text-slate-900 outline-none dark:bg-slate-900 dark:text-slate-100"
+        className="min-w-0 flex-1 border-2 border-spray bg-surface px-2 py-1 text-sm text-fg outline-none"
       />
       <button
         onClick={() => submitRename(name, isDir)}
-        className="rounded-md p-1 text-emerald-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+        className="p-1 text-term hover:bg-surface-2"
         title={t("common.save")}
       >
         <Check size={15} />
       </button>
       <button
         onClick={() => setRenaming(null)}
-        className="rounded-md p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+        className="p-1 text-fg-mute hover:bg-surface-2"
         title={t("common.cancel")}
       >
         <X size={15} />
@@ -246,7 +246,7 @@ export function Explorer() {
               openHistory(name);
             }}
             disabled={busy !== null}
-            className="rounded-md p-1.5 text-slate-400 hover:bg-slate-200/60 hover:text-slate-700 disabled:opacity-40 dark:hover:bg-slate-700 dark:hover:text-slate-200"
+            className="p-1.5 text-fg-mute hover:bg-surface-2/60 hover:text-fg disabled:opacity-40"
             title={t("explorer.history")}
           >
             <History size={14} />
@@ -258,7 +258,7 @@ export function Explorer() {
             setRenaming({ target, value: name });
           }}
           disabled={busy !== null}
-          className="rounded-md p-1.5 text-slate-400 hover:bg-slate-200/60 hover:text-slate-700 disabled:opacity-40 dark:hover:bg-slate-700 dark:hover:text-slate-200"
+          className="p-1.5 text-fg-mute hover:bg-surface-2/60 hover:text-fg disabled:opacity-40"
           title={t("explorer.rename")}
         >
           <Pencil size={14} />
@@ -269,7 +269,7 @@ export function Explorer() {
             remove(name, isDir);
           }}
           disabled={busy !== null}
-          className="rounded-md p-1.5 text-slate-400 hover:bg-rose-500/15 hover:text-rose-500 disabled:opacity-40"
+          className="p-1.5 text-fg-mute hover:bg-spray/15 hover:text-spray disabled:opacity-40"
           title={t("common.delete")}
         >
           <Trash2 size={14} />
@@ -288,7 +288,7 @@ export function Explorer() {
             <select
               value={activeRemote ?? ""}
               onChange={(e) => setRemoteId(e.target.value)}
-              className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+              className="border-2 border-line bg-surface px-2 py-1.5 text-xs font-medium text-fg"
               title={t("explorer.remotePicker")}
             >
               {connected.map((r) => (
@@ -310,10 +310,10 @@ export function Explorer() {
           <nav className="flex min-w-0 flex-wrap items-center gap-1 text-sm">
             <button
               onClick={() => load("")}
-              className={`flex items-center gap-1 rounded-md px-2 py-1 transition-colors ${
+              className={`flex items-center gap-1  px-2 py-1 transition-colors ${
                 path === ""
-                  ? "font-medium text-slate-900 dark:text-slate-100"
-                  : "text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100"
+                  ? "font-medium text-fg"
+                  : "text-fg-mute hover:bg-surface-2 hover:text-fg"
               }`}
               title={t("explorer.root")}
             >
@@ -322,13 +322,13 @@ export function Explorer() {
             </button>
             {crumbs.map((crumb, i) => (
               <span key={i} className="flex items-center gap-1">
-                <ChevronRight size={13} className="text-slate-400 dark:text-slate-600" />
+                <ChevronRight size={13} className="text-fg-mute" />
                 <button
                   onClick={() => goToCrumb(i)}
-                  className={`rounded-md px-2 py-1 transition-colors ${
+                  className={` px-2 py-1 transition-colors ${
                     i === crumbs.length - 1
-                      ? "font-medium text-slate-900 dark:text-slate-100"
-                      : "text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100"
+                      ? "font-medium text-fg"
+                      : "text-fg-mute hover:bg-surface-2 hover:text-fg"
                   }`}
                 >
                   {crumb}
@@ -365,7 +365,7 @@ export function Explorer() {
         {loading && !listing ? (
           <div className="space-y-2">
             {Array.from({ length: 4 }).map((_, i) => (
-              <Skeleton key={i} className="h-10 rounded-lg" />
+              <Skeleton key={i} className="h-10" />
             ))}
           </div>
         ) : isEmpty ? (
@@ -375,7 +375,7 @@ export function Explorer() {
             hint={t("explorer.emptyHint")}
           />
         ) : (
-          <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+          <ul className="divide-y divide-line">
             {listing?.dirs.map((dir) => (
               <li key={dir} className="group flex items-center gap-3 px-2 py-1 text-sm">
                 <Folder size={17} className="shrink-0 text-spray" />
@@ -385,7 +385,7 @@ export function Explorer() {
                   <>
                     <button
                       onClick={() => enterDir(dir)}
-                      className="min-w-0 flex-1 truncate rounded-md px-1 py-1.5 text-left font-medium text-slate-800 transition-colors hover:text-spray dark:text-slate-200 dark:hover:text-spray"
+                      className="min-w-0 flex-1 truncate px-1 py-1.5 text-left font-medium text-fg transition-colors hover:text-spray"
                     >
                       {dir}
                     </button>
@@ -396,25 +396,25 @@ export function Explorer() {
             ))}
             {listing?.files.map((file) => (
               <li key={file.key} className="group flex items-center gap-3 px-2 py-1.5 text-sm">
-                <File size={17} className="shrink-0 text-slate-400 dark:text-slate-500" />
+                <File size={17} className="shrink-0 text-fg-mute" />
                 {renaming?.target === entryPath(path, file.name) ? (
                   renameEditor(file.name, false)
                 ) : (
                   <>
-                    <span className="min-w-0 flex-1 truncate text-slate-800 dark:text-slate-200">
+                    <span className="min-w-0 flex-1 truncate text-fg">
                       {file.name}
                     </span>
-                    <span className="shrink-0 text-xs text-slate-500 dark:text-slate-500">
+                    <span className="shrink-0 text-xs text-fg-mute">
                       {formatBytes(file.size)}
                     </span>
-                    <span className="hidden shrink-0 text-xs text-slate-400 dark:text-slate-600 sm:inline">
+                    <span className="hidden shrink-0 text-xs text-fg-mute sm:inline">
                       {new Date(file.modified_ms).toLocaleString()}
                     </span>
                     {rowActions(file.name, false)}
                     <button
                       onClick={() => download(file)}
                       disabled={busy !== null}
-                      className="shrink-0 rounded-md p-1.5 text-slate-400 hover:bg-slate-200/60 hover:text-spray disabled:opacity-40 dark:hover:bg-slate-700 dark:hover:text-spray"
+                      className="shrink-0 p-1.5 text-fg-mute hover:bg-surface-2/60 hover:text-spray disabled:opacity-40"
                       title={t("explorer.download")}
                     >
                       {busy === file.key ? (
@@ -431,23 +431,23 @@ export function Explorer() {
         )}
 
         {trash !== null && (
-          <div className="mt-4 border-t border-dashed border-slate-200 pt-3 dark:border-slate-800">
-            <p className="mb-2 flex items-center gap-1.5 text-xs font-medium uppercase tracking-wide text-slate-400 dark:text-slate-500">
+          <div className="mt-4 border-t-2 border-dashed border-line pt-3">
+            <p className="mb-2 flex items-center gap-1.5 text-xs font-medium uppercase tracking-wide text-fg-mute">
               <Trash2 size={13} /> {t("explorer.trashSection")}
             </p>
             {trash.length === 0 ? (
-              <p className="px-2 py-2 text-sm text-slate-400 dark:text-slate-600">
+              <p className="px-2 py-2 text-sm text-fg-mute">
                 {t("explorer.trashEmpty")}
               </p>
             ) : (
-              <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+              <ul className="divide-y divide-line">
                 {trash.map((file) => (
                   <li key={file.key} className="flex items-center gap-3 px-2 py-1.5 text-sm">
-                    <File size={17} className="shrink-0 text-slate-300 dark:text-slate-700" />
-                    <span className="min-w-0 flex-1 truncate text-slate-500 line-through dark:text-slate-500">
+                    <File size={17} className="shrink-0 text-fg-dim" />
+                    <span className="min-w-0 flex-1 truncate text-fg-mute line-through">
                       {file.name}
                     </span>
-                    <span className="shrink-0 text-xs text-slate-400 dark:text-slate-600">
+                    <span className="shrink-0 text-xs text-fg-mute">
                       {formatBytes(file.size)} · {new Date(file.modified_ms).toLocaleString()}
                     </span>
                     <Button
@@ -472,31 +472,31 @@ export function Explorer() {
 
       {history && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-lg rounded-xl border border-slate-200 bg-white p-5 shadow-2xl dark:border-slate-800 dark:bg-slate-900">
+          <div className="w-full max-w-lg border-2 border-line bg-surface p-5">
             <div className="mb-3 flex items-center justify-between">
-              <h3 className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-slate-100">
+              <h3 className="flex items-center gap-2 text-sm font-semibold text-fg">
                 <History size={16} className="text-spray" />
                 {t("explorer.historyTitle", { name: history.name })}
               </h3>
               <button
                 onClick={() => setHistory(null)}
-                className="rounded-md p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+                className="p-1 text-fg-mute hover:bg-surface-2"
               >
                 <X size={16} />
               </button>
             </div>
             {history.versions.length === 0 ? (
-              <p className="py-4 text-sm text-slate-500 dark:text-slate-400">
+              <p className="py-4 text-sm text-fg-mute">
                 {t("explorer.historyEmpty")}
               </p>
             ) : (
-              <ul className="max-h-80 divide-y divide-slate-100 overflow-y-auto dark:divide-slate-800">
+              <ul className="max-h-80 divide-y divide-line overflow-y-auto">
                 {history.versions.map((v) => (
                   <li key={v.key} className="flex items-center gap-3 px-1 py-2 text-sm">
-                    <span className="min-w-0 flex-1 text-slate-700 dark:text-slate-200">
+                    <span className="min-w-0 flex-1 text-fg">
                       {new Date(v.modified_ms).toLocaleString()}
                     </span>
-                    <span className="shrink-0 text-xs text-slate-400 dark:text-slate-500">
+                    <span className="shrink-0 text-xs text-fg-mute">
                       {formatBytes(v.size)}
                     </span>
                     <button
@@ -511,7 +511,7 @@ export function Explorer() {
                         }
                       }}
                       disabled={busy !== null}
-                      className="shrink-0 rounded-md p-1.5 text-slate-400 hover:bg-slate-200/60 hover:text-spray disabled:opacity-40 dark:hover:bg-slate-700 dark:hover:text-spray"
+                      className="shrink-0 p-1.5 text-fg-mute hover:bg-surface-2/60 hover:text-spray disabled:opacity-40"
                       title={t("explorer.download")}
                     >
                       <Download size={14} />

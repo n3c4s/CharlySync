@@ -30,25 +30,25 @@ export function SyncProgressBar() {
   const uploading = progress.phase === "upload";
 
   return (
-    <div className="border-b border-slate-200 bg-spray/5 px-6 py-2 dark:border-slate-800 dark:bg-spray/10">
-      <div className="mb-1.5 flex items-center gap-2 text-xs">
+    <div className="border-b-2 border-line bg-surface-2 px-5 py-2">
+      <div className="mb-1.5 flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.12em]">
         {uploading ? (
-          <CloudUpload size={14} className="shrink-0 text-spray dark:text-spray" />
+          <CloudUpload size={13} className="shrink-0 text-spray" />
         ) : (
-          <CloudDownload size={14} className="shrink-0 text-spray dark:text-spray" />
+          <CloudDownload size={13} className="shrink-0 text-spray" />
         )}
-        <span className="shrink-0 rounded bg-spray/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-spray dark:bg-spray/100/20 dark:text-spray">
+        <span className="shrink-0 bg-spray px-1.5 py-0.5 text-white">
           {progress.transport}
         </span>
-        <span className="font-medium text-slate-700 dark:text-slate-200">
+        <span className="shrink-0 text-fg">
           {uploading
             ? t("progress.uploading", { folder: folderLabel })
             : t("progress.downloading", { folder: folderLabel })}
         </span>
-        <span className="min-w-0 flex-1 truncate text-slate-500 dark:text-slate-400">
+        <span className="min-w-0 flex-1 truncate normal-case tracking-normal text-fg-mute">
           {progress.current_file}
         </span>
-        <span className="shrink-0 tabular-nums text-slate-500 dark:text-slate-400">
+        <span className="shrink-0 tabular-nums text-fg-dim">
           {t("progress.files", {
             done: progress.done_files,
             total: progress.total_files,
@@ -58,11 +58,23 @@ export function SyncProgressBar() {
           {progressSpeed > 0 && <> · {formatBytes(progressSpeed)}/s</>}
           {eta !== null && <> · {t("progress.eta", { eta: formatEta(eta) })}</>}
         </span>
+        <span className="shrink-0 tabular-nums text-spray">{pct.toFixed(0)}%</span>
       </div>
-      <div className="h-1.5 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
+      {/* Stepped fill: a loading bar that remembers it is made of blocks. */}
+      <div
+        className="h-2 border-2 border-line"
+        role="progressbar"
+        aria-valuenow={Math.round(pct)}
+        aria-valuemin={0}
+        aria-valuemax={100}
+      >
         <div
-          className="h-full rounded-full bg-spray/100 transition-[width] duration-300 ease-linear dark:bg-spray"
-          style={{ width: `${pct}%` }}
+          className="h-full bg-spray transition-[width] duration-300 ease-linear"
+          style={{
+            width: `${pct}%`,
+            backgroundImage:
+              "repeating-linear-gradient(90deg, transparent 0 5px, rgb(0 0 0 / 0.28) 5px 7px)",
+          }}
         />
       </div>
     </div>

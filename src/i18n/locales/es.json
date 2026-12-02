@@ -20,7 +20,7 @@
     "copied": "Copiado"
   },
   "sidebar": {
-    "tagline": "P2P + S3",
+    "tagline": "P2P + BUCKET",
     "nav": {
       "dashboard": "Panel",
       "folders": "Carpetas",
@@ -37,34 +37,35 @@
     "language": "Idioma",
     "theme": "Tema",
     "themeLight": "Claro",
-    "themeDark": "Oscuro"
+    "themeDark": "Oscuro",
+    "scrawl": "sin nube.\nsin permiso."
   },
   "header": {
-    "defaultDevice": "Dispositivo",
-    "lastSync": "Última sincronización: {{time}}",
+    "defaultDevice": "Máquina sin nombre",
+    "lastSync": "último pase: {{time}}",
     "p2p": "P2P",
     "s3": "S3",
-    "syncing": "Sincronizando…",
+    "syncing": "moviendo",
     "sync": "Sincronizar"
   },
   "dashboard": {
-    "heroSafe": "Todo está seguro",
-    "heroSafeSub": "{{folders}} carpetas sincronizadas · {{connections}} conexión(es) activa(s)",
-    "heroSyncing": "Sincronizando…",
-    "heroAttention": "Algo necesita tu atención",
-    "heroOffline": "Sin conexión",
-    "heroOfflineSub": "Ningún transporte activo. Revisa tus conexiones en Ajustes.",
+    "heroSafe": "Todo clonado",
+    "heroSafeSub": "{{folders}} carpetas idénticas · {{connections}} enlace(s) vivo(s)",
+    "heroSyncing": "Moviendo bits",
+    "heroAttention": "Algo ha petado",
+    "heroOffline": "A oscuras",
+    "heroOfflineSub": "Ningún transporte vivo. Mira las conexiones en Ajustes.",
     "trafficUp": "subido",
-    "trafficDown": "descargado",
+    "trafficDown": "bajado",
     "statFolders": "Carpetas",
-    "statFiles": "Archivos / Tamaño",
-    "statDevices": "Dispositivos",
+    "statFiles": "Archivos / Peso",
+    "statDevices": "Máquinas",
     "statTransports": "Transportes",
     "statTraffic": "Tráfico de esta sesión (subido · descargado)",
-    "activity": "Actividad reciente",
-    "activityChart": "Actividad de sincronización",
-    "noActivity": "Sin actividad todavía. Añade una carpeta y empareja un dispositivo para empezar a sincronizar.",
-    "noChartData": "Aún no hay datos de sincronización.",
+    "activity": "Registro",
+    "activityChart": "Actividad",
+    "noActivity": "Aquí todavía no ha pasado nada. Añade una carpeta y empareja otra máquina.",
+    "noChartData": "Sin datos. Aún no has movido nada.",
     "chartTooltip": "{{total}} archivos",
     "chartTooltipWithConflicts": "{{total}} archivos · {{conflicts}} conflictos"
   },
@@ -398,5 +399,8 @@
     "notifyConflictTitle": "Conflicto detectado",
     "notifyConflictBody": "{{count}} archivo(s) en conflicto en \"{{folder}}\".",
     "notifyErrorTitle": "SNEAKERNET_"
+  },
+  "app": {
+    "ticker": "SNEAKERNET_ · TUS ARCHIVOS, TUS MÁQUINAS, TU PROBLEMA · P2P DIRECTO · SIN NUBE AJENA · SIN SUSCRIPCIÓN · NO LEEMOS MANUALES · UNSUPPORTED.ONE"
   }
 }

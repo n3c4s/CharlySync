@@ -170,7 +170,7 @@ export function Machine() {
       <Card className="space-y-4 p-4">
         <div className="flex items-end gap-2">
           <div className="flex-1">
-            <label className="mb-1 block text-xs text-slate-500 dark:text-slate-400">
+            <label className="mb-1 block text-xs text-fg-mute">
               {t("settings.deviceNameLabel")}
             </label>
             <Input value={name} onChange={(e) => setName(e.target.value)} />
@@ -181,7 +181,7 @@ export function Machine() {
         </div>
 
         <div>
-          <p className="mb-2 text-xs text-slate-500 dark:text-slate-400">
+          <p className="mb-2 text-xs text-fg-mute">
             {t("settings.machineProfile")}
           </p>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
@@ -189,17 +189,17 @@ export function Machine() {
               <button
                 key={p.id}
                 onClick={() => changeProfile(p.id)}
-                className={`rounded-lg border px-3 py-2.5 text-left transition-colors ${
+                className={` border-2 px-3 py-2.5 text-left transition-colors ${
                   profile === p.id
-                    ? "border-spray bg-spray/10 dark:border-spray/60 dark:bg-spray/100/10"
-                    : "border-slate-200 hover:border-slate-300 dark:border-slate-700 dark:hover:border-slate-600"
+                    ? "border-spray bg-spray/10"
+                    : "border-line hover:border-line"
                 }`}
               >
-                <p className="flex items-center gap-1.5 text-[13px] font-medium text-slate-900 dark:text-slate-100">
-                  <Laptop size={14} className={profile === p.id ? "text-spray" : "text-slate-400"} />
+                <p className="flex items-center gap-1.5 text-[13px] font-medium text-fg">
+                  <Laptop size={14} className={profile === p.id ? "text-spray" : "text-fg-mute"} />
                   {t(p.key)}
                 </p>
-                <p className="mt-0.5 text-[11px] leading-4 text-slate-500 dark:text-slate-400">
+                <p className="mt-0.5 text-[11px] leading-4 text-fg-mute">
                   {t(p.hintKey)}
                 </p>
               </button>
@@ -238,29 +238,29 @@ export function Machine() {
         />
         <Card>
           {(apps ?? []).length === 0 ? (
-            <p className="px-4 py-6 text-center text-xs text-slate-400 dark:text-slate-500">
+            <p className="px-4 py-6 text-center text-xs text-fg-mute">
               {t("machine.noApps")}
             </p>
           ) : (
-            <ul className="divide-y divide-slate-50 dark:divide-slate-800/60">
+            <ul className="divide-y divide-line">
               {(apps ?? []).map((a) => (
                 <li key={a.name} className="flex items-center gap-3 px-4 py-2">
-                  <Package size={15} className="shrink-0 text-slate-400" />
+                  <Package size={15} className="shrink-0 text-fg-mute" />
                   <div className="min-w-0 flex-1">
-                    <p className="text-[13px] font-medium text-slate-900 dark:text-slate-100">
+                    <p className="text-[13px] font-medium text-fg">
                       {a.name}
                     </p>
-                    <p className="truncate text-[11px] text-slate-400 dark:text-slate-500">
+                    <p className="truncate text-[11px] text-fg-mute">
                       {a.winget_id || a.brew_id}
                     </p>
                   </div>
                   <span
                     className={`shrink-0 text-[11px] font-medium ${
                       a.installed === true
-                        ? "text-emerald-500"
+                        ? "text-term"
                         : a.installed === false
-                          ? "text-amber-500"
-                          : "text-slate-400"
+                          ? "text-warn"
+                          : "text-fg-mute"
                     }`}
                   >
                     {a.installed === true
@@ -285,7 +285,7 @@ export function Machine() {
                   )}
                   <button
                     onClick={() => removeApp(a.name)}
-                    className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-slate-300 hover:bg-rose-500/10 hover:text-rose-500 dark:text-slate-600"
+                    className="grid h-7 w-7 shrink-0 place-items-center text-fg-dim hover:bg-spray/10 hover:text-spray"
                     title={t("common.delete")}
                   >
                     <Trash2 size={13} />
@@ -298,8 +298,8 @@ export function Machine() {
 
         {detected !== null && (
           <Card className="mt-3">
-            <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-4 py-2.5 dark:border-slate-800">
-              <p className="text-[13px] font-semibold text-slate-700 dark:text-slate-200">
+            <div className="flex items-center justify-between gap-3 border-b-2 border-line px-4 py-2.5">
+              <p className="text-[13px] font-semibold text-fg">
                 {t("machine.detectedTitle", { count: filteredDetected.length })}
               </p>
               <SearchInput
@@ -310,16 +310,16 @@ export function Machine() {
               />
             </div>
             {filteredDetected.length === 0 ? (
-              <p className="px-4 py-5 text-center text-xs text-slate-400 dark:text-slate-500">
+              <p className="px-4 py-5 text-center text-xs text-fg-mute">
                 {t("machine.detectedEmpty")}
               </p>
             ) : (
-              <ul className="max-h-80 divide-y divide-slate-50 overflow-y-auto dark:divide-slate-800/60">
+              <ul className="max-h-80 divide-y divide-line overflow-y-auto">
                 {filteredDetected.map((d) => (
                   <li key={d.winget_id || d.brew_id} className="flex items-center gap-3 px-4 py-1.5">
-                    <span className="min-w-0 flex-1 truncate text-[13px] text-slate-700 dark:text-slate-200">
+                    <span className="min-w-0 flex-1 truncate text-[13px] text-fg">
                       {d.name}
-                      <span className="ml-2 text-[11px] text-slate-400 dark:text-slate-600">
+                      <span className="ml-2 text-[11px] text-fg-mute">
                         {d.winget_id || d.brew_id}
                       </span>
                     </span>
@@ -341,10 +341,10 @@ export function Machine() {
       {/* Leave */}
       <Card className="flex items-center justify-between gap-4 p-4">
         <div>
-          <p className="text-[13px] font-medium text-slate-900 dark:text-slate-100">
+          <p className="text-[13px] font-medium text-fg">
             {t("settings.leaveButton")}
           </p>
-          <p className="text-xs text-slate-500 dark:text-slate-400">{t("machine.leaveHint")}</p>
+          <p className="text-xs text-fg-mute">{t("machine.leaveHint")}</p>
         </div>
         <Button variant="danger" onClick={leaveComputer}>
           <LogOut size={14} /> {t("settings.leaveButton")}

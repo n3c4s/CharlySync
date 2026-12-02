@@ -20,7 +20,7 @@
     "copied": "Copied"
   },
   "sidebar": {
-    "tagline": "P2P + S3",
+    "tagline": "P2P + BUCKET",
     "nav": {
       "dashboard": "Dashboard",
       "folders": "Folders",
@@ -37,34 +37,35 @@
     "language": "Language",
     "theme": "Theme",
     "themeLight": "Light",
-    "themeDark": "Dark"
+    "themeDark": "Dark",
+    "scrawl": "no cloud.\nno permission."
   },
   "header": {
-    "defaultDevice": "Device",
-    "lastSync": "Last sync: {{time}}",
+    "defaultDevice": "Unnamed machine",
+    "lastSync": "last pass: {{time}}",
     "p2p": "P2P",
     "s3": "S3",
-    "syncing": "Syncing…",
+    "syncing": "moving",
     "sync": "Sync"
   },
   "dashboard": {
-    "heroSafe": "Everything is safe",
-    "heroSafeSub": "{{folders}} folders synced · {{connections}} active connection(s)",
-    "heroSyncing": "Syncing…",
-    "heroAttention": "Something needs your attention",
-    "heroOffline": "Offline",
-    "heroOfflineSub": "No transport is active. Check your connections in Settings.",
-    "trafficUp": "uploaded",
-    "trafficDown": "downloaded",
+    "heroSafe": "All cloned",
+    "heroSafeSub": "{{folders}} folders identical · {{connections}} live link(s)",
+    "heroSyncing": "Moving bits",
+    "heroAttention": "Something broke",
+    "heroOffline": "Lights out",
+    "heroOfflineSub": "No transport alive. Check your connections in Settings.",
+    "trafficUp": "up",
+    "trafficDown": "down",
     "statFolders": "Folders",
     "statFiles": "Files / Size",
-    "statDevices": "Devices",
+    "statDevices": "Machines",
     "statTransports": "Transports",
     "statTraffic": "This session's traffic (uploaded · downloaded)",
-    "activity": "Recent activity",
-    "activityChart": "Sync activity",
-    "noActivity": "No activity yet. Add a folder and pair a device to start syncing.",
-    "noChartData": "No sync data yet.",
+    "activity": "Log",
+    "activityChart": "Activity",
+    "noActivity": "Nothing has happened here yet. Add a folder and pair another machine.",
+    "noChartData": "No data. You haven't moved anything yet.",
     "chartTooltip": "{{total}} files",
     "chartTooltipWithConflicts": "{{total}} files · {{conflicts}} conflicts"
   },
@@ -398,5 +399,8 @@
     "notifyConflictTitle": "Conflict detected",
     "notifyConflictBody": "{{count}} file(s) in conflict in \"{{folder}}\".",
     "notifyErrorTitle": "SNEAKERNET_"
+  },
+  "app": {
+    "ticker": "SNEAKERNET_ · YOUR FILES, YOUR MACHINES, YOUR PROBLEM · DIRECT P2P · NOBODY ELSE'S CLOUD · NO SUBSCRIPTION · WE DON'T READ MANUALS · UNSUPPORTED.ONE"
   }
 }

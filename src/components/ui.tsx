@@ -1,6 +1,11 @@
-import { Check, Copy, Search } from "lucide-react";
+import { Check, Copy, Search, X } from "lucide-react";
 import { useState, type ButtonHTMLAttributes, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+
+/** The blinking terminal caret the brand ends every sentence with. */
+export function Caret({ className = "" }: { className?: string }) {
+  return <span className={`animate-blink text-spray ${className}`}>_</span>;
+}
 
 export function CopyButton({ value, label }: { value: string; label?: string }) {
   const { t } = useTranslation();
@@ -12,14 +17,10 @@ export function CopyButton({ value, label }: { value: string; label?: string }) 
         setCopied(true);
         setTimeout(() => setCopied(false), 1500);
       }}
-      className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-2 py-1 text-xs text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
+      className="inline-flex items-center gap-1.5 border-2 border-line bg-transparent px-2 py-1 font-mono text-[10px] uppercase tracking-[0.14em] text-fg-dim transition-colors hover:bg-fg hover:text-bg"
       title={t("common.copy")}
     >
-      {copied ? (
-        <Check size={13} className="text-emerald-500 dark:text-emerald-400" />
-      ) : (
-        <Copy size={13} />
-      )}
+      {copied ? <Check size={12} className="text-term" /> : <Copy size={12} />}
       {label ?? (copied ? t("common.copied") : t("common.copy"))}
     </button>
   );
@@ -33,10 +34,68 @@ export function Card({
   className?: string;
 }) {
   return (
-    <div
-      className={`rounded-lg border border-slate-200 bg-white shadow-[0_1px_2px_rgb(0_0_0/0.04)] dark:border-slate-800 dark:bg-slate-900 ${className}`}
-    >
+    <div className={`border-2 border-line bg-surface ${className}`}>{children}</div>
+  );
+}
+
+/**
+ * A card dressed as a crashed application window. The title bar carries a fake
+ * error code because every surface on unsupported.one does.
+ */
+export function WindowCard({
+  code,
+  title,
+  children,
+  tone = "ink",
+  className = "",
+  onClose,
+}: {
+  code: string;
+  title: string;
+  children: ReactNode;
+  tone?: "ink" | "spray" | "bsod";
+  className?: string;
+  onClose?: () => void;
+}) {
+  const bars: Record<string, string> = {
+    ink: "bg-fg text-bg",
+    spray: "bg-spray text-white",
+    bsod: "bg-bsod text-bsod-fg",
+  };
+  return (
+    <div className={`border-2 border-line bg-surface ${className}`}>
+      <div
+        className={`flex items-center justify-between gap-3 px-2.5 py-1.5 ${bars[tone]}`}
+      >
+        <p className="truncate font-mono text-[10px] uppercase tracking-[0.18em]">
+          {code} — {title}
+        </p>
+        <button
+          onClick={onClose}
+          disabled={!onClose}
+          className="shrink-0 disabled:opacity-45"
+          aria-label="close"
+        >
+          <X size={13} />
+        </button>
+      </div>
       {children}
+    </div>
+  );
+}
+
+/** A scrolling ticker, like the one bolted across the site's sections. */
+export function Marquee({ text, className = "" }: { text: string; className?: string }) {
+  return (
+    <div className={`overflow-hidden whitespace-nowrap ${className}`}>
+      <div className="animate-marquee inline-block">
+        <span className="font-mono text-[10px] uppercase tracking-[0.18em]">
+          {`${text}  ·  `.repeat(8)}
+        </span>
+        <span className="font-mono text-[10px] uppercase tracking-[0.18em]">
+          {`${text}  ·  `.repeat(8)}
+        </span>
+      </div>
     </div>
   );
 }
@@ -45,19 +104,25 @@ export function SectionTitle({
   title,
   subtitle,
   action,
+  index,
 }: {
   title: string;
   subtitle?: string;
   action?: ReactNode;
+  /** Mono counter stencilled to the left, e.g. "01". */
+  index?: string;
 }) {
   return (
-    <div className="mb-3 flex items-end justify-between gap-4">
-      <div>
-        <h2 className="text-[15px] font-semibold tracking-tight text-slate-900 dark:text-slate-100">
+    <div className="mb-3 flex items-end justify-between gap-4 border-b-2 border-line pb-2">
+      <div className="min-w-0">
+        <h2 className="xp-cond flex items-baseline gap-2 text-[22px] text-fg">
+          {index && <span className="font-mono text-[11px] tracking-normal text-spray">{index}</span>}
           {title}
         </h2>
         {subtitle && (
-          <p className="mt-0.5 max-w-xl text-xs text-slate-500 dark:text-slate-400">{subtitle}</p>
+          <p className="mt-1 max-w-xl font-mono text-[11px] leading-relaxed text-fg-mute">
+            {subtitle}
+          </p>
         )}
       </div>
       {action && <div className="shrink-0">{action}</div>}
@@ -69,13 +134,13 @@ type Variant = "primary" | "ghost" | "danger" | "subtle";
 
 const variants: Record<Variant, string> = {
   primary:
-    "bg-spray text-white hover:bg-spray/100 active:bg-spray shadow-sm",
+    "border-spray bg-spray text-white hover:bg-transparent hover:text-spray",
   ghost:
-    "bg-transparent text-slate-600 hover:bg-slate-100 hover:text-slate-900 border border-slate-200 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-100 dark:border-slate-700",
+    "border-line bg-transparent text-fg-dim hover:bg-fg hover:text-bg",
   danger:
-    "bg-transparent text-rose-600 border border-rose-200 hover:bg-rose-50 dark:text-rose-400 dark:border-rose-500/30 dark:hover:bg-rose-500/10",
+    "border-spray bg-transparent text-spray hover:bg-spray hover:text-white",
   subtle:
-    "bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700",
+    "border-line bg-transparent text-fg hover:bg-fg hover:text-bg",
 };
 
 export function Button({
@@ -86,7 +151,7 @@ export function Button({
 }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant }) {
   return (
     <button
-      className={`inline-flex h-8 items-center justify-center gap-1.5 rounded-md px-3 text-[13px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${variants[variant]} ${className}`}
+      className={`inline-flex h-8 shrink-0 items-center justify-center gap-2 whitespace-nowrap border-2 px-3 font-mono text-[11px] uppercase tracking-[0.14em] transition-colors disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent ${variants[variant]} ${className}`}
       {...props}
     >
       {children}
@@ -102,15 +167,15 @@ export function Badge({
   tone?: "slate" | "green" | "amber" | "rose" | "spray";
 }) {
   const dots: Record<string, string> = {
-    slate: "bg-slate-400 dark:bg-slate-500",
-    green: "bg-emerald-500",
-    amber: "bg-amber-500",
-    rose: "bg-rose-500",
+    slate: "bg-fg-mute",
+    green: "bg-term",
+    amber: "bg-warn",
+    rose: "bg-spray",
     spray: "bg-spray",
   };
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-2 py-px text-[11px] font-medium text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">
-      <span className={`h-1.5 w-1.5 rounded-full ${dots[tone]}`} />
+    <span className="inline-flex items-center gap-1.5 border-2 border-line px-1.5 py-px font-mono text-[10px] uppercase tracking-[0.14em] text-fg-dim">
+      <span className={`h-1.5 w-1.5 ${dots[tone]}`} />
       {children}
     </span>
   );
@@ -122,7 +187,7 @@ export function Input({
 }: React.InputHTMLAttributes<HTMLInputElement>) {
   return (
     <input
-      className={`h-8 w-full rounded-md border border-slate-200 bg-white px-2.5 text-[13px] text-slate-900 placeholder-slate-400 outline-none transition-shadow focus:border-spray focus:ring-2 focus:ring-spray/20 dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100 dark:placeholder-slate-500 ${className}`}
+      className={`h-8 w-full border-2 border-line bg-transparent px-2.5 font-mono text-[12px] text-fg placeholder-fg-mute outline-none focus:border-spray ${className}`}
       {...props}
     />
   );
@@ -135,40 +200,43 @@ export function SearchInput({
   return (
     <div className="relative">
       <Search
-        size={15}
-        className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 dark:text-slate-500"
+        size={14}
+        className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-fg-mute"
       />
-      <Input className={`pl-9 ${className}`} {...props} />
+      <Input className={`pl-8 ${className}`} {...props} />
     </div>
   );
 }
 
+/** Nothing here yet, announced as a dismissed error rather than a shrug. */
 export function EmptyState({
   icon,
   title,
   hint,
+  code = "ERR_404",
 }: {
   icon: ReactNode;
   title: string;
   hint?: string;
+  code?: string;
 }) {
   return (
-    <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-300 px-6 py-12 text-center dark:border-slate-800">
-      <div className="mb-3 text-slate-400 dark:text-slate-600">{icon}</div>
-      <p className="text-sm font-medium text-slate-700 dark:text-slate-300">{title}</p>
-      {hint && (
-        <p className="mt-1 max-w-sm text-xs text-slate-500 dark:text-slate-500">{hint}</p>
-      )}
-    </div>
+    <WindowCard code={code} title="empty.exe" className="shadow-hard">
+      <div className="flex flex-col items-center justify-center px-6 py-10 text-center">
+        <div className="mb-3 text-spray">{icon}</div>
+        <p className="xp-cond text-[18px] text-fg">{title}</p>
+        {hint && (
+          <p className="mt-2 max-w-sm font-mono text-[11px] leading-relaxed text-fg-mute">
+            {hint}
+          </p>
+        )}
+      </div>
+    </WindowCard>
   );
 }
 
 export function Skeleton({ className = "" }: { className?: string }) {
-  return (
-    <div
-      className={`animate-pulse rounded-md bg-slate-200 dark:bg-slate-800 ${className}`}
-    />
-  );
+  return <div className={`animate-pulse bg-surface-2 ${className}`} />;
 }
 
 export function Toggle({
@@ -185,13 +253,13 @@ export function Toggle({
       onClick={() => onChange(!checked)}
       aria-label={label}
       aria-pressed={checked}
-      className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${
-        checked ? "bg-spray/100" : "bg-slate-300 dark:bg-slate-700"
+      className={`relative h-6 w-11 shrink-0 border-2 border-line transition-colors ${
+        checked ? "bg-spray" : "bg-transparent"
       }`}
     >
       <span
-        className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform ${
-          checked ? "translate-x-5" : "translate-x-0.5"
+        className={`absolute top-0.5 h-4 w-4 transition-transform ${
+          checked ? "translate-x-5 bg-surface" : "translate-x-0.5 bg-fg-mute"
         }`}
       />
     </button>

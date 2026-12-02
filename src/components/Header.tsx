@@ -5,17 +5,17 @@ import { Button } from "./ui";
 import { relativeTime } from "../lib/format";
 import { useEffect, useState } from "react";
 
+/** A link state, stencilled like a patch bay label: `[ P2P · OK ]`. */
 function StatusDot({ on, label }: { on: boolean; label: string }) {
   return (
-    <span className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
-      <span
-        className={`h-2 w-2 rounded-full ${
-          on
-            ? "bg-emerald-500 shadow-[0_0_0_3px_rgb(16_185_129/0.15)]"
-            : "bg-slate-300 dark:bg-slate-600"
-        }`}
-      />
+    <span
+      className={`flex items-center gap-1.5 border-2 px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.14em] ${
+        on ? "border-term/60 text-term" : "border-line-soft text-fg-mute"
+      }`}
+    >
+      <span className={`h-1.5 w-1.5 ${on ? "bg-term" : "bg-fg-mute"}`} />
       {label}
+      <span className="opacity-60">{on ? "ok" : "off"}</span>
     </span>
   );
 }
@@ -34,24 +34,25 @@ export function Header() {
   const connectedCount = remotes.filter((r) => r.connected).length;
 
   return (
-    <header className="flex h-13 items-center justify-between border-b border-slate-200 bg-white px-5 py-2.5 dark:border-slate-800 dark:bg-slate-900">
-      <div className="leading-tight">
-        <p className="text-[13px] font-semibold text-slate-900 dark:text-slate-100">
+    <header className="flex h-14 items-center justify-between gap-4 border-b-2 border-line bg-surface px-5">
+      <div className="min-w-0 leading-none">
+        <p className="xp-cond truncate text-[17px] text-fg">
           {device?.name ?? t("header.defaultDevice")}
         </p>
-        <p className="text-[11px] text-slate-400 dark:text-slate-500">
+        <p className="mt-1 truncate font-mono text-[10px] uppercase tracking-[0.14em] text-fg-mute">
+          <span className="text-spray">&gt;</span>{" "}
           {t("header.lastSync", { time: relativeTime(lastSyncAt) })}
         </p>
       </div>
 
-      <div className="flex items-center gap-4">
+      <div className="flex shrink-0 items-center gap-2">
         <StatusDot on={p2pOnline} label={t("header.p2p")} />
         <StatusDot
           on={s3Online}
           label={connectedCount > 1 ? `${t("header.s3")} ×${connectedCount}` : t("header.s3")}
         />
-        <Button variant="subtle" onClick={() => syncNow()} disabled={syncing}>
-          <RefreshCw size={13} className={syncing ? "animate-spin" : ""} />
+        <Button variant="primary" onClick={() => syncNow()} disabled={syncing}>
+          <RefreshCw size={12} className={syncing ? "animate-spin" : ""} />
           {syncing ? t("header.syncing") : t("header.sync")}
         </Button>
       </div>

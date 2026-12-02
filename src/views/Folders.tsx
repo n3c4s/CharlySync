@@ -326,34 +326,36 @@ export function Folders() {
   );
 
   const iconButton =
-    "grid h-7 w-7 place-items-center rounded-md text-slate-400 transition-colors hover:bg-slate-200/70 hover:text-slate-700 dark:hover:bg-slate-700/70 dark:hover:text-slate-200";
+    "grid h-7 w-7 place-items-center text-fg-mute transition-colors hover:bg-surface-2/70 hover:text-fg";
 
   return (
     <div
-      className={`space-y-4 rounded-xl transition-colors ${
+      className={`space-y-4  transition-colors ${
         dragOver ? "outline-dashed outline-2 outline-spray" : ""
       }`}
     >
       {dragOver && (
-        <div className="rounded-lg border border-dashed border-spray bg-spray/10 px-4 py-2 text-center text-sm font-medium text-spray dark:border-spray/50 dark:bg-spray/100/10 dark:text-spray">
+        <div className="border-2 border-dashed border-spray bg-spray/10 px-4 py-2 text-center text-sm font-medium text-spray">
           {t("folders.dropHint")}
         </div>
       )}
 
       {s3Online && !folders.some((f) => f.on_demand) && mode !== "cloud" && (
-        <div className="flex items-center justify-between gap-4 rounded-xl bg-gradient-to-br from-spray to-[#b8126a] px-5 py-4 text-white shadow-md">
+        <div className="flex items-center justify-between gap-4 border-2 border-spray bg-spray px-5 py-4 text-white">
           <div className="flex min-w-0 items-center gap-3">
-            <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white/15">
+            <div className="grid h-10 w-10 shrink-0 place-items-center border-2 border-white/60">
               <Cloud size={20} />
             </div>
             <div className="min-w-0">
-              <p className="text-sm font-semibold">SNEAKERNET_ Cloud</p>
-              <p className="truncate text-xs text-white/70">{t("folders.cloudBannerHint")}</p>
+              <p className="xp-cond text-[18px]">SNEAKERNET_ CLOUD</p>
+              <p className="mt-0.5 truncate font-mono text-[11px] text-white/75">
+                {t("folders.cloudBannerHint")}
+              </p>
             </div>
           </div>
           <Button
             onClick={openCloudMode}
-            className="!bg-white !text-spray hover:!bg-spray/10"
+            className="!border-white !bg-white !text-spray hover:!bg-transparent hover:!text-white"
           >
             {t("folders.cloudCreate")}
           </Button>
@@ -362,12 +364,12 @@ export function Folders() {
 
       {adoptList && (
         <Card className="space-y-3 p-4">
-          <p className="text-[13px] font-semibold text-slate-800 dark:text-slate-100">
+          <p className="xp-cond text-[17px] text-fg">
             {t("folders.adoptFormTitle")}
           </p>
-          <p className="text-xs text-slate-500 dark:text-slate-400">{t("folders.adoptHint")}</p>
+          <p className="text-xs text-fg-mute">{t("folders.adoptHint")}</p>
           <div>
-            <label className="mb-1 block text-xs text-slate-500 dark:text-slate-400">
+            <label className="mb-1 block text-xs text-fg-mute">
               {t("folders.adoptBaseLabel")}
             </label>
             <div className="flex gap-2">
@@ -387,7 +389,7 @@ export function Folders() {
             {adoptList.map((f) => (
               <label
                 key={f.id}
-                className="flex cursor-pointer items-center gap-1.5 rounded-md border border-slate-200 px-2.5 py-1.5 text-xs text-slate-700 dark:border-slate-700 dark:text-slate-200"
+                className="flex cursor-pointer items-center gap-1.5 border-2 border-line px-2.5 py-1.5 text-xs text-fg"
               >
                 <input
                   type="checkbox"
@@ -402,7 +404,7 @@ export function Folders() {
                 />
                 {f.label}
                 {f.encrypted && <Lock size={11} className="text-spray" />}
-                <span className="text-slate-400 dark:text-slate-500">
+                <span className="text-fg-mute">
                   {t("folders.adoptSource", { source: f.source })}
                 </span>
               </label>
@@ -421,7 +423,7 @@ export function Folders() {
 
       {mode && (
         <Card className="space-y-3 p-4">
-          <p className="text-[13px] font-semibold text-slate-800 dark:text-slate-100">
+          <p className="xp-cond text-[17px] text-fg">
             {mode === "link"
               ? t("folders.formTitleLink")
               : mode === "cloud"
@@ -429,11 +431,11 @@ export function Folders() {
                 : t("folders.formTitleNew")}
           </p>
           {mode === "cloud" && (
-            <p className="text-xs text-slate-500 dark:text-slate-400">{t("folders.cloudHint")}</p>
+            <p className="text-xs text-fg-mute">{t("folders.cloudHint")}</p>
           )}
           {mode === "link" && (
             <div>
-              <label className="mb-1 block text-xs text-slate-500 dark:text-slate-400">
+              <label className="mb-1 block text-xs text-fg-mute">
                 {t("folders.linkIdLabel")}
               </label>
               <Input
@@ -444,7 +446,7 @@ export function Folders() {
             </div>
           )}
           <div>
-            <label className="mb-1 block text-xs text-slate-500 dark:text-slate-400">
+            <label className="mb-1 block text-xs text-fg-mute">
               {t("folders.pathLabel")}
             </label>
             <div className="flex gap-2">
@@ -460,7 +462,7 @@ export function Folders() {
           </div>
           {mode !== "cloud" && (
             <div>
-              <label className="mb-1 block text-xs text-slate-500 dark:text-slate-400">
+              <label className="mb-1 block text-xs text-fg-mute">
                 {t("folders.nameLabel")}
               </label>
               <Input
@@ -470,7 +472,7 @@ export function Folders() {
               />
             </div>
           )}
-          {error && <p className="text-xs text-rose-500 dark:text-rose-400">{error}</p>}
+          {error && <p className="text-xs text-spray">{error}</p>}
           <div className="flex justify-end gap-2">
             <Button variant="ghost" onClick={reset}>
               {t("common.cancel")}
@@ -491,8 +493,8 @@ export function Folders() {
 
       <Card>
         {/* Toolbar */}
-        <div className="flex items-center gap-2 border-b border-slate-100 px-3 py-2.5 dark:border-slate-800">
-          <h2 className="px-1 text-[13px] font-semibold text-slate-800 dark:text-slate-100">
+        <div className="flex items-center gap-2 border-b-2 border-line px-3 py-2.5">
+          <h2 className="px-1 xp-cond text-[17px] text-fg">
             {t("folders.title")}
           </h2>
           <div className="ml-auto flex items-center gap-2">
@@ -533,28 +535,28 @@ export function Folders() {
             />
           </div>
         ) : filtered.length === 0 ? (
-          <p className="py-10 text-center text-xs text-slate-400 dark:text-slate-500">
+          <p className="py-10 text-center text-xs text-fg-mute">
             {t("folders.noResults")}
           </p>
         ) : (
-          <ul className="divide-y divide-slate-50 dark:divide-slate-800/60">
+          <ul className="divide-y divide-line">
             {filtered.map((f) => (
-              <li key={f.id} className="group px-3 py-2.5 transition-colors hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+              <li key={f.id} className="group px-3 py-2.5 transition-colors hover:bg-surface/70">
                 <div className="flex items-center gap-3">
                   {/* Status icon */}
                   <div className="relative shrink-0">
                     <div
-                      className={`grid h-9 w-9 place-items-center rounded-lg ${
+                      className={`grid h-9 w-9 place-items-center  ${
                         f.on_demand
-                          ? "bg-spray/100/10 text-spray"
-                          : "bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400"
+                          ? "bg-spray/10 text-spray"
+                          : "bg-surface-2 text-fg-mute"
                       }`}
                     >
                       {f.on_demand ? <Cloud size={17} /> : <Folder size={17} />}
                     </div>
                     <span
-                      className={`absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-white dark:border-slate-900 ${
-                        f.enabled ? "bg-emerald-500" : "bg-slate-300 dark:bg-slate-600"
+                      className={`absolute -bottom-0.5 -right-0.5 h-3 w-3 border-2 border-surface ${
+                        f.enabled ? "bg-term" : "bg-fg-mute"
                       }`}
                       title={f.enabled ? t("folders.toggleOn") : t("folders.toggleOff")}
                     />
@@ -563,28 +565,28 @@ export function Folders() {
                   {/* Name + path */}
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5">
-                      <p className="truncate text-[13px] font-medium text-slate-900 dark:text-slate-100">
+                      <p className="truncate text-[13px] font-medium text-fg">
                         {f.label}
                       </p>
                       {f.encrypted && <Lock size={11} className="shrink-0 text-spray" />}
                       {f.dev_mode && (
-                        <span className="shrink-0 rounded bg-slate-100 px-1 font-mono text-[10px] text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+                        <span className="shrink-0 bg-surface-2 px-1 font-mono text-[10px] text-fg-mute">
                           {"</>"}
                         </span>
                       )}
                       {f.disguise_mode && (
-                        <span className="shrink-0 rounded bg-slate-100 px-1 font-mono text-[10px] text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+                        <span className="shrink-0 bg-surface-2 px-1 font-mono text-[10px] text-fg-mute">
                           d3
                         </span>
                       )}
                     </div>
-                    <p className="truncate text-[11px] text-slate-400 dark:text-slate-500">
+                    <p className="truncate text-[11px] text-fg-mute">
                       {f.path}
                     </p>
                   </div>
 
                   {/* Meta */}
-                  <div className="hidden shrink-0 text-right text-[11px] leading-4 text-slate-400 tabular-nums dark:text-slate-500 md:block">
+                  <div className="hidden shrink-0 text-right text-[11px] leading-4 text-fg-mute tabular-nums md:block">
                     <p>
                       {t("folders.files", { count: f.stats.file_count })} ·{" "}
                       {formatBytes(f.stats.total_bytes)}
@@ -613,7 +615,7 @@ export function Folders() {
                     ) : (
                       <>
                         <button
-                          className={`${iconButton} ${routing === f.id ? "bg-slate-200/70 text-slate-700 dark:bg-slate-700/70 dark:text-slate-200" : ""}`}
+                          className={`${iconButton} ${routing === f.id ? "bg-surface-2/70 text-fg" : ""}`}
                           onClick={() => setRouting(routing === f.id ? null : f.id)}
                           title={t("folders.routeTitle")}
                         >
@@ -636,7 +638,7 @@ export function Folders() {
                       </>
                     )}
                     <button
-                      className={`${iconButton} hover:!bg-rose-500/10 hover:!text-rose-500`}
+                      className={`${iconButton} hover:!bg-spray/10 hover:!text-spray`}
                       onClick={() => remove(f.id, f.label)}
                       title={t("common.delete")}
                     >
@@ -648,26 +650,26 @@ export function Folders() {
                   <button
                     onClick={() => toggleEnabled(f.id, !f.enabled)}
                     aria-pressed={f.enabled}
-                    className={`relative h-[18px] w-8 shrink-0 rounded-full transition-colors ${
-                      f.enabled ? "bg-emerald-500" : "bg-slate-300 dark:bg-slate-600"
+                    className={`relative h-5 w-9 shrink-0 border-2 border-line transition-colors ${
+                      f.enabled ? "bg-spray" : "bg-transparent"
                     }`}
                     title={f.enabled ? t("folders.toggleOn") : t("folders.toggleOff")}
                   >
                     <span
-                      className={`absolute top-0.5 h-3.5 w-3.5 rounded-full bg-white shadow transition-transform ${
-                        f.enabled ? "translate-x-[15px]" : "translate-x-0.5"
+                      className={`absolute top-0.5 h-3 w-3 transition-transform ${
+                        f.enabled ? "translate-x-[16px] bg-white" : "translate-x-0.5 bg-fg-mute"
                       }`}
                     />
                   </button>
                 </div>
 
                 {routing === f.id && !f.on_demand && (
-                  <div className="ml-12 mt-2 rounded-lg bg-slate-50 px-3 py-2.5 dark:bg-slate-800/50">
-                    <p className="mb-2 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                  <div className="ml-12 mt-2 bg-surface px-3 py-2.5">
+                    <p className="mb-2 text-[11px] font-medium text-fg-mute">
                       {t("folders.routeHint")}
                     </p>
                     <div className="flex flex-wrap items-center gap-4">
-                      <label className="flex cursor-pointer items-center gap-1.5 text-xs text-slate-700 dark:text-slate-200">
+                      <label className="flex cursor-pointer items-center gap-1.5 text-xs text-fg">
                         <input
                           type="checkbox"
                           checked={f.remotes === null}
@@ -680,7 +682,7 @@ export function Folders() {
                         remotes.map((r) => (
                           <label
                             key={r.id}
-                            className="flex cursor-pointer items-center gap-1.5 text-xs text-slate-700 dark:text-slate-200"
+                            className="flex cursor-pointer items-center gap-1.5 text-xs text-fg"
                           >
                             <input
                               type="checkbox"
@@ -693,17 +695,17 @@ export function Folders() {
                         ))}
                     </div>
                     {f.remotes !== null && f.remotes.length === 0 && (
-                      <p className="mt-1.5 text-[11px] text-amber-600 dark:text-amber-400">
+                      <p className="mt-1.5 text-[11px] text-warn">
                         {t("folders.noConnectionsHint")}
                       </p>
                     )}
 
-                    <div className="mt-3 border-t border-slate-200/70 pt-2.5 dark:border-slate-700/50">
-                      <p className="mb-2 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                    <div className="mt-3 border-t-2 border-line/70 pt-2.5">
+                      <p className="mb-2 text-[11px] font-medium text-fg-mute">
                         {t("folders.filtersTitle")}
                       </p>
                       <div className="flex flex-wrap items-center gap-4">
-                        <label className="flex cursor-pointer items-center gap-1.5 text-xs text-slate-700 dark:text-slate-200">
+                        <label className="flex cursor-pointer items-center gap-1.5 text-xs text-fg">
                           <input
                             type="checkbox"
                             checked={f.dev_mode}
@@ -712,7 +714,7 @@ export function Folders() {
                           />
                           {t("folders.devMode")}
                         </label>
-                        <label className="flex cursor-pointer items-center gap-1.5 text-xs text-slate-700 dark:text-slate-200">
+                        <label className="flex cursor-pointer items-center gap-1.5 text-xs text-fg">
                           <input
                             type="checkbox"
                             checked={f.disguise_mode}
@@ -722,15 +724,15 @@ export function Folders() {
                           {t("folders.disguiseMode")}
                         </label>
                       </div>
-                      <p className="mt-1.5 text-[11px] text-slate-400 dark:text-slate-500">
+                      <p className="mt-1.5 text-[11px] text-fg-mute">
                         {t("folders.filtersHint")}
                       </p>
                     </div>
 
-                    <div className="mt-3 border-t border-slate-200/70 pt-2.5 dark:border-slate-700/50">
+                    <div className="mt-3 border-t-2 border-line/70 pt-2.5">
                       {rulesDraft?.id === f.id ? (
                         <div className="space-y-2">
-                          <label className="flex cursor-pointer items-center gap-1.5 text-xs text-slate-700 dark:text-slate-200">
+                          <label className="flex cursor-pointer items-center gap-1.5 text-xs text-fg">
                             <input
                               type="checkbox"
                               checked={rulesDraft.backup}
@@ -743,7 +745,7 @@ export function Folders() {
                           </label>
                           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                             <div>
-                              <p className="mb-1 text-[11px] text-slate-500 dark:text-slate-400">
+                              <p className="mb-1 text-[11px] text-fg-mute">
                                 {t("folders.excludeLabel")}
                               </p>
                               <textarea
@@ -753,11 +755,11 @@ export function Folders() {
                                 }
                                 rows={3}
                                 placeholder={"*.mov\nrender/**\n*.tmp"}
-                                className="w-full rounded-md border border-slate-200 bg-white px-2 py-1.5 font-mono text-[11px] text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                                className="w-full border-2 border-line bg-surface px-2 py-1.5 font-mono text-[11px] text-fg"
                               />
                             </div>
                             <div>
-                              <p className="mb-1 text-[11px] text-slate-500 dark:text-slate-400">
+                              <p className="mb-1 text-[11px] text-fg-mute">
                                 {t("folders.includeLabel")}
                               </p>
                               <textarea
@@ -767,7 +769,7 @@ export function Folders() {
                                 }
                                 rows={3}
                                 placeholder={"01_Show_File\nDocs/plantillas"}
-                                className="w-full rounded-md border border-slate-200 bg-white px-2 py-1.5 font-mono text-[11px] text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                                className="w-full border-2 border-line bg-surface px-2 py-1.5 font-mono text-[11px] text-fg"
                               />
                             </div>
                           </div>

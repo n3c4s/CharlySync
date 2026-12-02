@@ -49,7 +49,7 @@ export function Conflicts() {
             <select
               value={folderId}
               onChange={(e) => setFolderId(e.target.value)}
-              className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 outline-none focus:border-spray dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
+              className="border-2 border-line bg-surface px-3 py-2 text-sm text-fg outline-none focus:border-spray"
             >
               {folders.map((f) => (
                 <option key={f.id} value={f.id}>
@@ -70,7 +70,7 @@ export function Conflicts() {
       ) : loading ? (
         <div className="space-y-3">
           {Array.from({ length: 3 }).map((_, i) => (
-            <Skeleton key={i} className="h-[72px] rounded-xl" />
+            <Skeleton key={i} className="h-[72px]" />
           ))}
         </div>
       ) : conflicts.length === 0 ? (
@@ -84,12 +84,12 @@ export function Conflicts() {
           {conflicts.map((c) => (
             <Card key={c.conflict_rel} className="p-4">
               <div className="flex items-start gap-3">
-                <FileWarning size={18} className="mt-0.5 text-amber-500 dark:text-amber-300" />
+                <FileWarning size={18} className="mt-0.5 text-warn" />
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium text-slate-900 dark:text-slate-100">
+                  <p className="truncate text-sm font-medium text-fg">
                     {c.original_rel}
                   </p>
-                  <p className="mt-0.5 truncate text-xs text-slate-500 dark:text-slate-500">
+                  <p className="mt-0.5 truncate text-xs text-fg-mute">
                     {t("conflicts.conflictCopy", { name: c.conflict_rel })}
                   </p>
                 </div>

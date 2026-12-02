@@ -17,10 +17,10 @@ export function MiniBarChart({
         return (
           <div key={i} className="group relative flex-1" title={formatTooltip(entry)}>
             <div
-              className={`w-full rounded-t-sm transition-all ${
+              className={`w-full  transition-all ${
                 entry.conflicts > 0
-                  ? "bg-amber-400 dark:bg-amber-500"
-                  : "bg-spray dark:bg-spray/100"
+                  ? "bg-warn"
+                  : "bg-spray"
               }`}
               style={{ height: `${heightPct}%` }}
             />
