@@ -133,6 +133,9 @@ pub fn run() {
             Some(vec!["--minimized"]),
         ))
         .plugin(tauri_plugin_notification::init())
+        // The updater needs the process plugin to relaunch after installing.
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         .setup(|app| {
             let tray = setup_tray(app.handle())?;
             app.manage(tray);

@@ -46,33 +46,34 @@ where
         .collect();
 
     let roots_for_handler = roots.clone();
-    let mut debouncer = new_debouncer(
-        DEBOUNCE,
-        None,
-        move |result: DebounceEventResult| match result {
-            Ok(events) => {
-                let mut hit: BTreeSet<String> = BTreeSet::new();
-                for event in events {
-                    for path in &event.paths {
-                        for (folder_id, root) in &roots_for_handler {
-                            if path.starts_with(root) {
-                                hit.insert(folder_id.clone());
+    let mut debouncer =
+        new_debouncer(
+            DEBOUNCE,
+            None,
+            move |result: DebounceEventResult| match result {
+                Ok(events) => {
+                    let mut hit: BTreeSet<String> = BTreeSet::new();
+                    for event in events {
+                        for path in &event.paths {
+                            for (folder_id, root) in &roots_for_handler {
+                                if path.starts_with(root) {
+                                    hit.insert(folder_id.clone());
+                                }
                             }
                         }
                     }
+                    for folder_id in hit {
+                        on_change(folder_id);
+                    }
                 }
-                for folder_id in hit {
-                    on_change(folder_id);
+                Err(errors) => {
+                    for e in errors {
+                        tracing::warn!("watch error: {e}");
+                    }
                 }
-            }
-            Err(errors) => {
-                for e in errors {
-                    tracing::warn!("watch error: {e}");
-                }
-            }
-        },
-    )
-    .map_err(|e| CoreError::Watch(e.to_string()))?;
+            },
+        )
+        .map_err(|e| CoreError::Watch(e.to_string()))?;
 
     for (_id, root) in &roots {
         debouncer

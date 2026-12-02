@@ -2,37 +2,61 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, master]
   pull_request:
-    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  check:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, macos-14]
-    runs-on: ${{ matrix.os }}
+  frontend:
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Cache Rust
-        uses: Swatinem/rust-cache@v2
-
-      - name: Install Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: 20
           cache: npm
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npm run build
 
-      - name: Install frontend dependencies
-        run: npm ci
+  # The engine is pure Rust with no Tauri or system-webview dependency, so it
+  # tests on a plain runner. The shell is only compiled on the platforms we
+  # actually ship.
+  engine:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: . -> target
+      - run: cargo fmt -p charly-core -- --check
+      - run: cargo clippy -p charly-core --all-targets -- -D warnings
+      - run: cargo test -p charly-core
 
-      - name: Type-check and build frontend
-        run: npm run build
-
-      - name: Check Rust workspace
-        run: cargo check --workspace --all-targets
+  app:
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: . -> target
+          key: ${{ matrix.platform }}
+      - run: npm ci
+      - run: npm run build
+      - run: cargo check -p charlysync --release

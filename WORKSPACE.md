@@ -27,7 +27,7 @@ carpeta a carpeta copiando ids a mano.
   ajustes declarados y el app-manifest de la Fase B. Sin rutas absolutas:
   las rutas son por-dispositivo.
 - En una instalación nueva: añades UNA conexión → botón **"Configurar este
-  equipo"** → lee el manifest, propone una ruta base (`~/Blackpixel/…`),
+  equipo"** → lee el manifest, propone una ruta base (`~/Sneakernet/…`),
   enlaza todas las carpetas de golpe (herendando filtros/enrutado) y empieza
   a descargar. El P2P se empareja con el QR/código de clúster ya existente.
 - Elección por carpeta: completa / bajo demanda (Windows) / omitir.

@@ -402,5 +402,18 @@
   },
   "app": {
     "ticker": "SNEAKERNET_ · TUS ARCHIVOS, TUS MÁQUINAS, TU PROBLEMA · P2P DIRECTO · SIN NUBE AJENA · SIN SUSCRIPCIÓN · NO LEEMOS MANUALES · UNSUPPORTED.ONE"
+  },
+  "update": {
+    "title": "Actualizaciones",
+    "subtitle": "Estás en la v{{version}}. Las descargas van firmadas: si la firma no cuadra, no se instala.",
+    "check": "Buscar",
+    "checking": "Mirando…",
+    "install": "Instalar v{{version}}",
+    "restart": "Reiniciar",
+    "idleHint": "Nadie ha mirado todavía si hay algo nuevo.",
+    "currentHint": "Vas al día. No hay nada más reciente.",
+    "foundHint": "Hay una v{{version}} esperando.",
+    "downloading": "Bajando…",
+    "readyHint": "Instalada. Reinicia para estrenarla."
   }
 }

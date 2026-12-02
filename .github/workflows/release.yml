@@ -1,56 +1,62 @@
 name: Release
 
-# Builds the Windows installer (.exe) and the macOS disk image (.dmg, Apple
-# Silicon) and attaches both to a GitHub Release.
-# Trigger by pushing a tag like `v0.2.0`, or run manually from the Actions tab.
+# Tag a commit to cut a release:
+#   git tag v0.19.0 && git push origin v0.19.0
+# The job builds every target, signs the updater artifacts and publishes a
+# GitHub release containing latest.json, which is the endpoint the app polls.
 on:
   push:
-    tags: ["v*.*.*"]
+    tags: ["v*"]
   workflow_dispatch:
 
-permissions:
-  contents: write
-
 jobs:
-  release:
+  build:
     strategy:
       fail-fast: false
       matrix:
         include:
           - platform: windows-latest
+            target: ""
             args: ""
-            rust_target: ""
-          - platform: macos-14 # Apple Silicon (M1 and above).
+          - platform: macos-latest
+            target: aarch64-apple-darwin
             args: "--target aarch64-apple-darwin"
-            rust_target: aarch64-apple-darwin
+          - platform: macos-latest
+            target: x86_64-apple-darwin
+            args: "--target x86_64-apple-darwin"
+
     runs-on: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.rust_target }}
-
-      - name: Cache Rust
-        uses: Swatinem/rust-cache@v2
-
-      - name: Install Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: 20
           cache: npm
 
-      - name: Install frontend dependencies
-        run: npm ci
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
 
-      - name: Build and publish
-        uses: tauri-apps/tauri-action@v0
+      # Cargo workspace is rooted at the repo, so target/ lives there too.
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: . -> target
+          key: ${{ matrix.target }}
+
+      - run: npm ci
+
+      - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           tagName: ${{ github.ref_name }}
-          releaseName: "Blackpixel Sync ${{ github.ref_name }}"
+          releaseName: SNEAKERNET_ ${{ github.ref_name }}
+          releaseBody: "Grab the installer for your machine below. Existing installs update themselves."
+          # Published as a draft so a human can look before the fleet upgrades.
           releaseDraft: true
           prerelease: false
+          includeUpdaterJson: true
           args: ${{ matrix.args }}

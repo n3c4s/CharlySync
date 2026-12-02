@@ -1,6 +1,6 @@
 <div align="center">
 
-# Blackpixel Sync
+# SNEAKERNET_
 
 **P2P + S3 file synchronization for Windows and macOS**
 
@@ -9,13 +9,13 @@
 Keep your folders identical across all your computers, automatically, without depending on
 third-party services like Dropbox.
 
-[![CI](https://github.com/n3c4s/CharlySync/actions/workflows/ci.yml/badge.svg)](https://github.com/n3c4s/CharlySync/actions/workflows/ci.yml)
-[![Release](https://github.com/n3c4s/CharlySync/actions/workflows/release.yml/badge.svg)](https://github.com/n3c4s/CharlySync/actions/workflows/release.yml)
-[![Web](https://img.shields.io/badge/web-blackpixel.one-6366f1)](https://blackpixel.one)
+[![CI](https://github.com/n3c4s/sneakernet/actions/workflows/ci.yml/badge.svg)](https://github.com/n3c4s/sneakernet/actions/workflows/ci.yml)
+[![Release](https://github.com/n3c4s/sneakernet/actions/workflows/release.yml/badge.svg)](https://github.com/n3c4s/sneakernet/actions/workflows/release.yml)
+[![Web](https://img.shields.io/badge/web-unsupported.one-ff1f8f)](https://unsupported.one)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS-0078D6)](#)
 [![License](https://img.shields.io/badge/license-MIT-green)](#license)
 
-[blackpixel.one](https://blackpixel.one)
+[unsupported.one](https://unsupported.one)
 
 </div>
 
@@ -23,7 +23,7 @@ third-party services like Dropbox.
 
 ## What is it?
 
-Blackpixel Sync is a desktop app that syncs folders between your computers **automatically and
+SNEAKERNET_ is a desktop app that syncs folders between your computers **automatically and
 continuously**. It's built for people who work across several machines (a home desktop plus one
 or more laptops, on Windows and/or macOS) and want to keep the same data everywhere without
 paying for a subscription or handing their files over to someone else's cloud.
@@ -41,12 +41,12 @@ paying for a subscription or handing their files over to someone else's cloud.
 ## Download
 
 The latest installable build is published automatically to
-**[Releases](https://github.com/n3c4s/CharlySync/releases)** whenever a version is tagged (see
+**[Releases](https://github.com/n3c4s/sneakernet/releases)** whenever a version is tagged (see
 [CI/CD](#cicd-with-github-actions)):
 
-- **Windows**: `Blackpixel Sync_x.y.z_x64-setup.exe` — no admin rights required, installs for
+- **Windows**: `SNEAKERNET__x.y.z_x64-setup.exe` — no admin rights required, installs for
   your user only.
-- **macOS (Apple Silicon)**: `Blackpixel Sync_x.y.z_aarch64.dmg` — open it and drag the app into
+- **macOS (Apple Silicon)**: `SNEAKERNET__x.y.z_aarch64.dmg` — open it and drag the app into
   `Applications`.
 
 > **A note on unsigned builds:** this is an independent/open-source project without a paid code
@@ -54,7 +54,7 @@ The latest installable build is published automatically to
 >
 > - **Windows SmartScreen**: click **More info** → **Run anyway**.
 > - **macOS Gatekeeper**: right-click the app → **Open** → **Open** again in the dialog (or run
->   `xattr -cr "/Applications/Blackpixel Sync.app"` in Terminal). This is standard for any app
+>   `xattr -cr "/Applications/SNEAKERNET_.app"` in Terminal). This is standard for any app
 >   distributed outside the App Store without an Apple Developer certificate.
 
 ## Features
@@ -132,7 +132,7 @@ flowchart TB
 ```
 
 > The internal name of the Rust *crates* (`charly-core`) and of the P2P protocol stays stable for
-> compatibility; the user-facing product is **Blackpixel Sync**.
+> compatibility; the user-facing product is **SNEAKERNET_**.
 
 ## Requirements to build from source
 
@@ -162,11 +162,11 @@ This produces, depending on your OS:
 
 ```
 # Windows
-src-tauri/target/release/bundle/nsis/Blackpixel Sync_<version>_x64-setup.exe
+target/release/bundle/nsis/SNEAKERNET__<version>_x64-setup.exe
 
 # macOS
-src-tauri/target/release/bundle/dmg/Blackpixel Sync_<version>_aarch64.dmg
-src-tauri/target/release/bundle/macos/Blackpixel Sync.app
+target/release/bundle/dmg/SNEAKERNET__<version>_aarch64.dmg
+target/release/bundle/macos/SNEAKERNET_.app
 ```
 
 ## CI/CD with GitHub Actions
@@ -191,7 +191,7 @@ git push origin v0.2.0
 
 ## Usage (pairing two computers)
 
-1. Open Blackpixel Sync on the **first computer** → **Devices** → *Create cluster*. Copy the
+1. Open SNEAKERNET_ on the **first computer** → **Devices** → *Create cluster*. Copy the
    cluster code.
 2. On the **second computer** → **Devices** → *Join a cluster* and paste the code.
 3. Exchange the **Node ID** of both machines (copy button) and add them as *peers*.
@@ -210,4 +210,4 @@ git push origin v0.2.0
 
 ## License
 
-MIT. Made with care by [Blackpixel](https://blackpixel.one).
+MIT. Made with care by [UNSUPPORTED_](https://unsupported.one).

@@ -1,4 +1,4 @@
-# BlackPixel Sync — Roadmap: de sincronizador a Portable Workspace Platform
+# SNEAKERNET_ — Roadmap: de sincronizador a Portable Workspace Platform
 
 > Evaluación (2026-07-12) de la visión "Your work follows you. Not your laptop."
 > contra el código real de v0.5.0, y plan por fases para llegar ahí sin morir

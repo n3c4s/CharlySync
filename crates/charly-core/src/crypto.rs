@@ -27,9 +27,7 @@ pub fn folder_key(master: &str, folder_id: &str) -> [u8; 32] {
 }
 
 fn crypto_err(context: &str) -> CoreError {
-    CoreError::Config(format!(
-        "{context}: wrong E2E key or corrupted data"
-    ))
+    CoreError::Config(format!("{context}: wrong E2E key or corrupted data"))
 }
 
 /// Seal `plaintext` with the folder key: `nonce || ciphertext+tag`.

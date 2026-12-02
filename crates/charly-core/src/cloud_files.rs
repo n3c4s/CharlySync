@@ -153,16 +153,18 @@ pub fn mount(
 
     std::fs::create_dir_all(local_root)?;
 
-    let account = if content_root.is_empty() { "cloud" } else { content_root };
+    let account = if content_root.is_empty() {
+        "cloud"
+    } else {
+        content_root
+    };
     let display = if content_root.is_empty() {
         "SNEAKERNET_ Cloud".to_string()
     } else {
         format!("SNEAKERNET_ — {content_root}")
     };
     let sync_root_id = SyncRootIdBuilder::new("SneakernetSync")
-        .user_security_id(
-            SecurityId::current_user().map_err(|e| map_err("security id", e))?,
-        )
+        .user_security_id(SecurityId::current_user().map_err(|e| map_err("security id", e))?)
         .account_name(account)
         .build();
 
@@ -248,12 +250,10 @@ pub async fn refresh_placeholders(
         .filter_map(|e| e.ok())
         .filter(|e| e.file_type().is_file())
     {
-        let attrs = std::os::windows::fs::MetadataExt::file_attributes(
-            &match entry.metadata() {
-                Ok(m) => m,
-                Err(_) => continue,
-            },
-        );
+        let attrs = std::os::windows::fs::MetadataExt::file_attributes(&match entry.metadata() {
+            Ok(m) => m,
+            Err(_) => continue,
+        });
         if !is_dehydrated_placeholder(attrs) {
             continue;
         }
@@ -261,10 +261,8 @@ pub async fn refresh_placeholders(
             Ok(r) => r.to_string_lossy().replace('\\', "/"),
             Err(_) => continue,
         };
-        if !remote.contains_key(&rel) {
-            if std::fs::remove_file(entry.path()).is_ok() {
-                removed += 1;
-            }
+        if !remote.contains_key(&rel) && std::fs::remove_file(entry.path()).is_ok() {
+            removed += 1;
         }
     }
     Ok((created, removed))

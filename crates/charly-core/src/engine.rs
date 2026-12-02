@@ -422,7 +422,11 @@ impl Engine {
             .identity
             .cluster()
             .ok_or_else(|| CoreError::Config("this device is not in a cluster yet".into()))?;
-        Ok(format!("{}.{}", cluster.to_code(), state.identity.node_id()))
+        Ok(format!(
+            "{}.{}",
+            cluster.to_code(),
+            state.identity.node_id()
+        ))
     }
 
     /// Accept an invite produced by [`Engine::invite_code`]: join its cluster
@@ -595,8 +599,8 @@ impl Engine {
                     .map(|c| c.as_os_str().to_string_lossy().to_string())
                     .collect::<Vec<_>>()
                     .join("/");
-                let original_rel =
-                    original_rel_from_conflict(&conflict_rel).unwrap_or_else(|| conflict_rel.clone());
+                let original_rel = original_rel_from_conflict(&conflict_rel)
+                    .unwrap_or_else(|| conflict_rel.clone());
                 out.push(ConflictEntry {
                     conflict_rel,
                     original_rel,
@@ -813,7 +817,13 @@ impl Engine {
         let local_digest = crate::index::index_digest(&self.inner.index.list_all(folder_id)?);
         let remote_digest = conn.fetch_index_digest(folder_id).await.ok();
         if let Some(remote_digest) = &remote_digest {
-            let cached = self.inner.peer_digests.lock().unwrap().get(&cache_key).cloned();
+            let cached = self
+                .inner
+                .peer_digests
+                .lock()
+                .unwrap()
+                .get(&cache_key)
+                .cloned();
             if cached.as_ref() == Some(&(remote_digest.clone(), local_digest.clone())) {
                 return Ok(SyncStats::default());
             }
@@ -1007,7 +1017,9 @@ impl Engine {
     /// new form on the next sync pass.
     pub fn set_folder_encrypted(&self, id: &str, encrypted: bool) -> Result<()> {
         if encrypted && !self.e2e_configured() {
-            return Err(CoreError::Config("set the E2E key in Settings first".into()));
+            return Err(CoreError::Config(
+                "set the E2E key in Settings first".into(),
+            ));
         }
         {
             let mut state = self.state_mut();
@@ -1122,7 +1134,7 @@ impl Engine {
             .filter(|f| {
                 f.remotes
                     .as_ref()
-                    .map_or(true, |list| list.iter().any(|r| r == remote_id))
+                    .is_none_or(|list| list.iter().any(|r| r == remote_id))
             })
             .map(|f| f.id)
             .collect()
@@ -1131,12 +1143,7 @@ impl Engine {
     /// Set a folder's scan filters (developer .gitignore mode / disguise
     /// project mode). Newly-ignored files tombstone on the next scan and are
     /// removed from cloud copies by the sync loop.
-    pub fn set_folder_filters(
-        &self,
-        id: &str,
-        dev_mode: bool,
-        disguise_mode: bool,
-    ) -> Result<()> {
+    pub fn set_folder_filters(&self, id: &str, dev_mode: bool, disguise_mode: bool) -> Result<()> {
         {
             let mut state = self.state_mut();
             let folder = state
@@ -1300,11 +1307,7 @@ impl Engine {
         let _ = std::fs::remove_file(dir.join("identity.json"));
         if let Ok(entries) = std::fs::read_dir(&dir) {
             for entry in entries.flatten() {
-                if entry
-                    .file_name()
-                    .to_string_lossy()
-                    .starts_with("uploaded-")
-                {
+                if entry.file_name().to_string_lossy().starts_with("uploaded-") {
                     let _ = std::fs::remove_file(entry.path());
                 }
             }
@@ -1398,7 +1401,10 @@ impl Engine {
     }
 
     /// Manifests to adopt from: one named connection, or everything reachable.
-    async fn adoption_sources(&self, remote: Option<&str>) -> Result<Vec<(String, WorkspaceManifest)>> {
+    async fn adoption_sources(
+        &self,
+        remote: Option<&str>,
+    ) -> Result<Vec<(String, WorkspaceManifest)>> {
         let Some(id) = remote else {
             return Ok(self.discover_manifests().await);
         };
@@ -1649,7 +1655,11 @@ impl Engine {
             .into_iter()
             .find(|r| r.id == id)
             .ok_or_else(|| CoreError::Config(format!("unknown connection: {id}")))?;
-        let cache_path = self.inner.paths.data_dir.join(format!("uploaded-{id}.json"));
+        let cache_path = self
+            .inner
+            .paths
+            .data_dir
+            .join(format!("uploaded-{id}.json"));
         let backend = Arc::new(S3Backend::new(&remote.storage, secret, Some(cache_path))?);
         // Run the connectivity check in its own task: object_store can panic
         // on malformed configuration, and a panic here would otherwise kill
@@ -1755,7 +1765,11 @@ impl Engine {
     /// Mount every configured on-demand folder (called after S3 connects).
     #[cfg(windows)]
     pub async fn mount_all_on_demand(&self) {
-        for folder in self.folders().into_iter().filter(|f| f.on_demand && f.enabled) {
+        for folder in self
+            .folders()
+            .into_iter()
+            .filter(|f| f.on_demand && f.enabled)
+        {
             if self.inner.mounts.lock().unwrap().contains_key(&folder.id) {
                 continue;
             }
@@ -1773,7 +1787,9 @@ impl Engine {
     /// bucket listing (new remote files appear, vanished placeholders go).
     #[cfg(windows)]
     pub async fn refresh_on_demand(&self) {
-        let Ok(backend) = self.backend_for(None) else { return };
+        let Ok(backend) = self.backend_for(None) else {
+            return;
+        };
         let targets: Vec<(String, std::path::PathBuf)> = self
             .folders()
             .into_iter()
@@ -2015,7 +2031,9 @@ impl Engine {
                 .ok_or_else(|| CoreError::Config("invalid path".into()))?
                 .join(new_name);
             if target.exists() {
-                return Err(CoreError::Config("a file with that name already exists".into()));
+                return Err(CoreError::Config(
+                    "a file with that name already exists".into(),
+                ));
             }
             tokio::fs::rename(&local, &target).await?;
             return self.propagate_local_change(&folder_id).await;
@@ -2031,8 +2049,12 @@ impl Engine {
             let new_prefix = format!("{}/", backend.explorer_key(&new_path));
             for key in backend.list_keys_under(path).await? {
                 if let Some(rest) = key.strip_prefix(&old_prefix) {
-                    backend.copy_key(&key, &format!("{new_prefix}{rest}")).await?;
-                    let _ = backend.snapshot_version(&format!("{path}/{rest}"), now_ms()).await;
+                    backend
+                        .copy_key(&key, &format!("{new_prefix}{rest}"))
+                        .await?;
+                    let _ = backend
+                        .snapshot_version(&format!("{path}/{rest}"), now_ms())
+                        .await;
                     backend.delete_key(&key).await?;
                 }
             }
@@ -2091,7 +2113,7 @@ impl Engine {
         let backup_mode = folder_cfg.as_ref().is_some_and(|f| f.backup_mode);
         let rules = folder_cfg
             .as_ref()
-            .map(|f| build_scan_filter(f))
+            .map(build_scan_filter)
             .unwrap_or_default();
 
         if manifest_changed || !already_clean {
@@ -2111,7 +2133,14 @@ impl Engine {
         let mut stats = SyncStats::default();
         let remotes = backend.list_device_indexes(folder_id, &device).await?;
         self.s3_apply_remotes(
-            backend, folder_id, &root, &enc_key, remotes, &mut stats, backup_mode, &rules,
+            backend,
+            folder_id,
+            &root,
+            &enc_key,
+            remotes,
+            &mut stats,
+            backup_mode,
+            &rules,
         )
         .await?;
 
@@ -2122,6 +2151,9 @@ impl Engine {
 
     /// Upload changed files and propagate deletions for one folder.
     /// Marks the folder clean when everything succeeds.
+    // Every argument is a distinct piece of per-call context; bundling them
+    // into a struct would only move the same list one line up.
+    #[allow(clippy::too_many_arguments)]
     async fn s3_push_contents(
         &self,
         remote_id: &str,
@@ -2170,7 +2202,7 @@ impl Engine {
             let remote_size = remote_objects.get(&f.rel_path).copied();
             if backend
                 .file_is_current(
-                    &content_root,
+                    content_root,
                     &f.rel_path,
                     &meta_of(&f.hash),
                     f.size,
@@ -2219,7 +2251,7 @@ impl Engine {
                 if let Err(e) = backend.snapshot_version(&vpath, now_ms()).await {
                     tracing::warn!("trash snapshot {} failed: {e}", f.rel_path);
                 }
-                if let Err(e) = backend.delete_file(&content_root, &f.rel_path).await {
+                if let Err(e) = backend.delete_file(content_root, &f.rel_path).await {
                     tracing::warn!("bucket delete {} failed: {e}", f.rel_path);
                     had_errors = true;
                 }
@@ -2263,7 +2295,7 @@ impl Engine {
                         Ok(()) => {
                             backend
                                 .put_file(
-                                    &content_root,
+                                    content_root,
                                     &f.rel_path,
                                     &meta_of(&f.hash),
                                     &tmp,
@@ -2278,7 +2310,7 @@ impl Engine {
                 } else {
                     backend
                         .put_file(
-                            &content_root,
+                            content_root,
                             &f.rel_path,
                             &meta_of(&f.hash),
                             &p,
@@ -2407,7 +2439,7 @@ impl Engine {
             let byte_fn = progress.as_ref().map(|p| p.byte_fn());
 
             for (remote, local, decision) in actions {
-                let dest = resolve_path(&root, &remote.rel_path);
+                let dest = resolve_path(root, &remote.rel_path);
                 match decision {
                     SyncDecision::Skip => {}
                     SyncDecision::Fetch { version } => {
@@ -2416,7 +2448,7 @@ impl Engine {
                         }
                         if self
                             .s3_fetch_file(
-                                &backend,
+                                backend,
                                 &peer_root,
                                 &remote.rel_path,
                                 &dest,
@@ -2442,13 +2474,13 @@ impl Engine {
                         stats.deleted += 1;
                     }
                     SyncDecision::ConflictFetch { version } => {
-                        make_conflict_copy(&root, &remote.rel_path, &peer_device)?;
+                        make_conflict_copy(root, &remote.rel_path, &peer_device)?;
                         if let Some(p) = &progress {
                             p.start_file(&remote.rel_path);
                         }
                         if self
                             .s3_fetch_file(
-                                &backend,
+                                backend,
                                 &peer_root,
                                 &remote.rel_path,
                                 &dest,
@@ -2469,7 +2501,7 @@ impl Engine {
                         if backup_mode {
                             continue;
                         }
-                        make_conflict_copy(&root, &remote.rel_path, &peer_device)?;
+                        make_conflict_copy(root, &remote.rel_path, &peer_device)?;
                         delete_local_file(&dest)?;
                         self.record_tombstone(folder_id, &remote.rel_path, version)?;
                         stats.deleted += 1;
@@ -2613,7 +2645,10 @@ fn build_scan_filter(f: &FolderConfig) -> crate::index::ScanFilter {
             if pat.is_empty() {
                 continue;
             }
-            match globset::GlobBuilder::new(pat).literal_separator(false).build() {
+            match globset::GlobBuilder::new(pat)
+                .literal_separator(false)
+                .build()
+            {
                 Ok(glob) => {
                     builder.add(glob);
                 }
@@ -2641,7 +2676,11 @@ fn sanitize_dir_name(label: &str) -> String {
         })
         .collect();
     let trimmed = cleaned.trim().trim_end_matches('.').to_string();
-    if trimmed.is_empty() { "folder".to_string() } else { trimmed }
+    if trimmed.is_empty() {
+        "folder".to_string()
+    } else {
+        trimmed
+    }
 }
 
 /// Current Unix time in milliseconds.

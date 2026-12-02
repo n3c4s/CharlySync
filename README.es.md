@@ -1,6 +1,6 @@
 <div align="center">
 
-# Blackpixel Sync
+# SNEAKERNET_
 
 **Sincronización de archivos P2P + S3 para Windows y macOS**
 
@@ -9,13 +9,13 @@
 Mantén tus carpetas idénticas en todos tus equipos, automáticamente, sin depender de servicios
 de terceros como Dropbox.
 
-[![CI](https://github.com/n3c4s/CharlySync/actions/workflows/ci.yml/badge.svg)](https://github.com/n3c4s/CharlySync/actions/workflows/ci.yml)
-[![Release](https://github.com/n3c4s/CharlySync/actions/workflows/release.yml/badge.svg)](https://github.com/n3c4s/CharlySync/actions/workflows/release.yml)
-[![Web](https://img.shields.io/badge/web-blackpixel.one-6366f1)](https://blackpixel.one)
+[![CI](https://github.com/n3c4s/sneakernet/actions/workflows/ci.yml/badge.svg)](https://github.com/n3c4s/sneakernet/actions/workflows/ci.yml)
+[![Release](https://github.com/n3c4s/sneakernet/actions/workflows/release.yml/badge.svg)](https://github.com/n3c4s/sneakernet/actions/workflows/release.yml)
+[![Web](https://img.shields.io/badge/web-unsupported.one-ff1f8f)](https://unsupported.one)
 [![Plataforma](https://img.shields.io/badge/plataforma-Windows%20%7C%20macOS-0078D6)](#)
 [![Licencia](https://img.shields.io/badge/licencia-MIT-green)](#licencia)
 
-[blackpixel.one](https://blackpixel.one)
+[unsupported.one](https://unsupported.one)
 
 </div>
 
@@ -23,7 +23,7 @@ de terceros como Dropbox.
 
 ## ¿Qué es?
 
-Blackpixel Sync es una aplicación de escritorio que sincroniza carpetas entre tus equipos de
+SNEAKERNET_ es una aplicación de escritorio que sincroniza carpetas entre tus equipos de
 forma **automática y continua**. Está pensada para quien trabaja en varios equipos (uno fijo en
 casa más uno o varios portátiles, en Windows y/o macOS) y quiere tener siempre los mismos datos
 sin pagar suscripciones ni ceder sus archivos a la nube de otros.
@@ -41,12 +41,12 @@ sin pagar suscripciones ni ceder sus archivos a la nube de otros.
 ## Descargar
 
 La última versión instalable se publica automáticamente en
-**[Releases](https://github.com/n3c4s/CharlySync/releases)** cada vez que se etiqueta una versión
+**[Releases](https://github.com/n3c4s/sneakernet/releases)** cada vez que se etiqueta una versión
 (ver [CI/CD](#cicd-con-github-actions)):
 
-- **Windows**: `Blackpixel Sync_x.y.z_x64-setup.exe` — no requiere permisos de administrador, se
+- **Windows**: `SNEAKERNET__x.y.z_x64-setup.exe` — no requiere permisos de administrador, se
   instala solo para tu usuario.
-- **macOS (Apple Silicon)**: `Blackpixel Sync_x.y.z_aarch64.dmg` — ábrelo y arrastra la app a
+- **macOS (Apple Silicon)**: `SNEAKERNET__x.y.z_aarch64.dmg` — ábrelo y arrastra la app a
   `Aplicaciones`.
 
 > **Nota sobre builds sin firmar:** este es un proyecto independiente/open-source sin un
@@ -55,7 +55,7 @@ La última versión instalable se publica automáticamente en
 >
 > - **Windows SmartScreen**: pulsa **Más información** → **Ejecutar de todas formas**.
 > - **macOS Gatekeeper**: clic derecho sobre la app → **Abrir** → **Abrir** otra vez en el
->   diálogo (o ejecuta `xattr -cr "/Applications/Blackpixel Sync.app"` en Terminal). Esto es
+>   diálogo (o ejecuta `xattr -cr "/Applications/SNEAKERNET_.app"` en Terminal). Esto es
 >   normal para cualquier app distribuida fuera de la App Store sin certificado de desarrollador
 >   de Apple.
 
@@ -134,7 +134,7 @@ flowchart TB
 ```
 
 > El nombre interno de los *crates* de Rust (`charly-core`) y del protocolo P2P se mantiene
-> estable por compatibilidad; el producto de cara al usuario es **Blackpixel Sync**.
+> estable por compatibilidad; el producto de cara al usuario es **SNEAKERNET_**.
 
 ## Requisitos para compilar desde el código fuente
 
@@ -164,11 +164,11 @@ Esto genera, según tu sistema operativo:
 
 ```
 # Windows
-src-tauri/target/release/bundle/nsis/Blackpixel Sync_<version>_x64-setup.exe
+target/release/bundle/nsis/SNEAKERNET__<version>_x64-setup.exe
 
 # macOS
-src-tauri/target/release/bundle/dmg/Blackpixel Sync_<version>_aarch64.dmg
-src-tauri/target/release/bundle/macos/Blackpixel Sync.app
+target/release/bundle/dmg/SNEAKERNET__<version>_aarch64.dmg
+target/release/bundle/macos/SNEAKERNET_.app
 ```
 
 ## CI/CD con GitHub Actions
@@ -193,7 +193,7 @@ git push origin v0.2.0
 
 ## Uso (emparejar dos equipos)
 
-1. Abre Blackpixel Sync en el **primer equipo** → **Dispositivos** → *Crear clúster*. Copia el
+1. Abre SNEAKERNET_ en el **primer equipo** → **Dispositivos** → *Crear clúster*. Copia el
    código del clúster.
 2. En el **segundo equipo** → **Dispositivos** → *Unirse a un clúster* y pega el código.
 3. Intercambia los **Node ID** de ambos equipos (botón de copiar) y añádelos como *peers*.
@@ -212,4 +212,4 @@ git push origin v0.2.0
 
 ## Licencia
 
-MIT. Hecho con cariño por [Blackpixel](https://blackpixel.one).
+MIT. Hecho con cariño por [UNSUPPORTED_](https://unsupported.one).

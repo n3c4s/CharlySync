@@ -140,8 +140,7 @@ impl S3Backend {
             ..Default::default()
         };
 
-        let (store, supports_metadata): (Arc<dyn ObjectStore>, bool) = match cfg.provider.as_str()
-        {
+        let (store, supports_metadata): (Arc<dyn ObjectStore>, bool) = match cfg.provider.as_str() {
             "gcs" => {
                 // `access_key_id` holds the path to the service-account JSON
                 // (empty = application default credentials).
@@ -460,7 +459,14 @@ impl S3Backend {
         let key = self.file_path(root, rel_path);
         let key_str = key.as_ref().to_string();
 
-        if self.uploaded.lock().unwrap().get(&key_str).map(String::as_str) == Some(hash) {
+        if self
+            .uploaded
+            .lock()
+            .unwrap()
+            .get(&key_str)
+            .map(String::as_str)
+            == Some(hash)
+        {
             return true;
         }
         let Some(size) = remote_size else {
@@ -471,7 +477,10 @@ impl S3Backend {
             // plain files; encrypted objects rely on the persistent cache.
             let current = !hash.starts_with("e2e:") && size == local_size;
             if current {
-                self.uploaded.lock().unwrap().insert(key_str, hash.to_string());
+                self.uploaded
+                    .lock()
+                    .unwrap()
+                    .insert(key_str, hash.to_string());
             }
             return current;
         }
@@ -487,7 +496,10 @@ impl S3Backend {
                     .get(&Attribute::Metadata(HASH_META_KEY.into()))
                     .map(|v| v.as_ref().to_string());
                 if stored.as_deref() == Some(hash) {
-                    self.uploaded.lock().unwrap().insert(key_str, hash.to_string());
+                    self.uploaded
+                        .lock()
+                        .unwrap()
+                        .insert(key_str, hash.to_string());
                     true
                 } else {
                     false
@@ -535,7 +547,8 @@ impl S3Backend {
                 cb(size);
             }
         } else {
-            self.put_file_multipart(&key, attributes, path, on_bytes).await?;
+            self.put_file_multipart(&key, attributes, path, on_bytes)
+                .await?;
         }
 
         self.uploaded
@@ -742,7 +755,10 @@ impl S3Backend {
     pub async fn copy_key(&self, from: &str, to: &str) -> Result<()> {
         let from = ObjPath::parse(from).map_err(|e| map_err("key", e))?;
         let to = ObjPath::parse(to).map_err(|e| map_err("key", e))?;
-        self.store.copy(&from, &to).await.map_err(|e| map_err("copy", e))
+        self.store
+            .copy(&from, &to)
+            .await
+            .map_err(|e| map_err("copy", e))
     }
 
     // ---- Version history / trash ---------------------------------------------
@@ -789,8 +805,12 @@ impl S3Backend {
         while let Some(meta) = stream.next().await {
             let meta = meta.map_err(|e| map_err("list_versions", e))?;
             let key = meta.location.as_ref();
-            let Some(ts_str) = key.rsplit('/').next() else { continue };
-            let Ok(ts) = ts_str.parse::<i64>() else { continue };
+            let Some(ts_str) = key.rsplit('/').next() else {
+                continue;
+            };
+            let Ok(ts) = ts_str.parse::<i64>() else {
+                continue;
+            };
             out.push(S3File {
                 name: ts_str.to_string(),
                 key: key.to_string(),
@@ -798,7 +818,7 @@ impl S3Backend {
                 modified_ms: ts,
             });
         }
-        out.sort_by(|a, b| b.modified_ms.cmp(&a.modified_ms));
+        out.sort_by_key(|a| std::cmp::Reverse(a.modified_ms));
         Ok(out)
     }
 
@@ -940,7 +960,10 @@ mod tests {
         let src = dir.path().join("hola.txt");
         std::fs::write(&src, b"hola!").unwrap();
 
-        backend.put_file("Docs", "sub/hola.txt", "hash1", &src, None).await.unwrap();
+        backend
+            .put_file("Docs", "sub/hola.txt", "hash1", &src, None)
+            .await
+            .unwrap();
 
         // Stored at a readable key, not a hash.
         let listed = backend.list_root("Docs").await.unwrap();
@@ -952,14 +975,29 @@ mod tests {
 
         // Unchanged content is detected as current (cache and, for a fresh
         // backend over the same store, via the blake3 metadata).
-        assert!(backend.file_is_current("Docs", "sub/hola.txt", "hash1", 5, Some(5)).await);
+        assert!(
+            backend
+                .file_is_current("Docs", "sub/hola.txt", "hash1", 5, Some(5))
+                .await
+        );
         let fresh = S3Backend::with_store(store.clone(), "charlysync");
-        assert!(fresh.file_is_current("Docs", "sub/hola.txt", "hash1", 5, Some(5)).await);
-        assert!(!fresh.file_is_current("Docs", "sub/hola.txt", "other", 5, Some(5)).await);
+        assert!(
+            fresh
+                .file_is_current("Docs", "sub/hola.txt", "hash1", 5, Some(5))
+                .await
+        );
+        assert!(
+            !fresh
+                .file_is_current("Docs", "sub/hola.txt", "other", 5, Some(5))
+                .await
+        );
 
         // Download round-trips the bytes.
         let dest = dir.path().join("out.txt");
-        assert!(backend.get_file_to("Docs", "sub/hola.txt", &dest, None).await.unwrap());
+        assert!(backend
+            .get_file_to("Docs", "sub/hola.txt", &dest, None)
+            .await
+            .unwrap());
         assert_eq!(std::fs::read(&dest).unwrap(), b"hola!");
 
         // Delete removes the object; deleting again is not an error.
@@ -984,7 +1022,10 @@ mod tests {
             .unwrap()
             .is_empty());
 
-        let seen = backend.list_device_indexes("folder1", "dev-b").await.unwrap();
+        let seen = backend
+            .list_device_indexes("folder1", "dev-b")
+            .await
+            .unwrap();
         assert_eq!(seen.len(), 1);
         let (device, manifest) = &seen[0];
         assert_eq!(device, "dev-a");
@@ -999,9 +1040,18 @@ mod tests {
         let src = dir.path().join("f.bin");
         std::fs::write(&src, b"data").unwrap();
 
-        backend.put_file("Docs", "readme.md", "h1", &src, None).await.unwrap();
-        backend.put_file("Docs", "img/logo.png", "h2", &src, None).await.unwrap();
-        backend.put_file("Music", "song.mp3", "h3", &src, None).await.unwrap();
+        backend
+            .put_file("Docs", "readme.md", "h1", &src, None)
+            .await
+            .unwrap();
+        backend
+            .put_file("Docs", "img/logo.png", "h2", &src, None)
+            .await
+            .unwrap();
+        backend
+            .put_file("Music", "song.mp3", "h3", &src, None)
+            .await
+            .unwrap();
 
         let top = backend.list_dir("").await.unwrap();
         assert_eq!(top.dirs, vec!["Docs".to_string(), "Music".to_string()]);
@@ -1016,7 +1066,10 @@ mod tests {
 
         // Explorer download by full key.
         let dest = dir.path().join("dl.md");
-        assert!(backend.download_to(&docs.files[0].key, &dest).await.unwrap());
+        assert!(backend
+            .download_to(&docs.files[0].key, &dest)
+            .await
+            .unwrap());
         assert_eq!(std::fs::read(&dest).unwrap(), b"data");
     }
 
@@ -1027,21 +1080,33 @@ mod tests {
         let src = dir.path().join("a.txt");
 
         std::fs::write(&src, b"uno").unwrap();
-        backend.put_file("Docs", "a.txt", "h1", &src, None).await.unwrap();
+        backend
+            .put_file("Docs", "a.txt", "h1", &src, None)
+            .await
+            .unwrap();
 
         // Overwrite with a snapshot first (as the sync push does).
         backend.snapshot_version("Docs/a.txt", 1000).await.unwrap();
         std::fs::write(&src, b"dos").unwrap();
-        backend.put_file("Docs", "a.txt", "h2", &src, None).await.unwrap();
+        backend
+            .put_file("Docs", "a.txt", "h2", &src, None)
+            .await
+            .unwrap();
 
         let versions = backend.list_versions("Docs/a.txt").await.unwrap();
         assert_eq!(versions.len(), 1);
         assert_eq!(versions[0].modified_ms, 1000);
 
         // Restoring brings back the old content.
-        backend.restore_version("Docs/a.txt", &versions[0].key).await.unwrap();
+        backend
+            .restore_version("Docs/a.txt", &versions[0].key)
+            .await
+            .unwrap();
         let dest = dir.path().join("restored.txt");
-        assert!(backend.get_file_to("Docs", "a.txt", &dest, None).await.unwrap());
+        assert!(backend
+            .get_file_to("Docs", "a.txt", &dest, None)
+            .await
+            .unwrap());
         assert_eq!(std::fs::read(&dest).unwrap(), b"uno");
 
         // Deleting (with snapshot) lands the file in the trash listing.
@@ -1052,7 +1117,10 @@ mod tests {
         assert_eq!(deleted[0].name, "a.txt");
 
         // Restoring from the trash brings it back to the live listing.
-        backend.restore_version("Docs/a.txt", &deleted[0].key).await.unwrap();
+        backend
+            .restore_version("Docs/a.txt", &deleted[0].key)
+            .await
+            .unwrap();
         assert!(backend.list_deleted("Docs").await.unwrap().is_empty());
         assert_eq!(backend.list_root("Docs").await.unwrap().len(), 1);
     }

@@ -273,7 +273,7 @@ mod tests {
     fn cluster_code_is_case_and_dash_insensitive() {
         let secret = ClusterSecret::generate();
         let code = secret.to_code();
-        let noisy = format!("  {}-{}  ", &code[..8].to_uppercase(), &code[8..]);
+        let noisy = format!("  {}-{}  ", code[..8].to_uppercase(), &code[8..]);
         let parsed = ClusterSecret::from_code(&noisy).unwrap();
         assert_eq!(secret, parsed);
     }

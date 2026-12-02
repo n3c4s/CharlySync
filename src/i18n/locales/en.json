@@ -402,5 +402,18 @@
   },
   "app": {
     "ticker": "SNEAKERNET_ · YOUR FILES, YOUR MACHINES, YOUR PROBLEM · DIRECT P2P · NOBODY ELSE'S CLOUD · NO SUBSCRIPTION · WE DON'T READ MANUALS · UNSUPPORTED.ONE"
+  },
+  "update": {
+    "title": "Updates",
+    "subtitle": "You're on v{{version}}. Downloads are signed: if the signature doesn't match, it doesn't install.",
+    "check": "Check",
+    "checking": "Looking…",
+    "install": "Install v{{version}}",
+    "restart": "Restart",
+    "idleHint": "Nobody has looked for anything new yet.",
+    "currentHint": "You're current. Nothing newer out there.",
+    "foundHint": "There's a v{{version}} waiting.",
+    "downloading": "Downloading…",
+    "readyHint": "Installed. Restart to use it."
   }
 }

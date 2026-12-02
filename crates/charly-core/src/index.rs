@@ -400,7 +400,9 @@ pub fn scan_folder(root: impl AsRef<Path>, filter: &ScanFilter) -> Result<Vec<Fi
         if !filter.allows(&rel_path) {
             continue;
         }
-        let metadata = entry.metadata().map_err(|e| CoreError::Watch(e.to_string()))?;
+        let metadata = entry
+            .metadata()
+            .map_err(|e| CoreError::Watch(e.to_string()))?;
         let size = metadata.len();
         let mtime_ms = metadata
             .modified()
@@ -452,8 +454,17 @@ fn is_disguise_junk(root: &Path, path: &Path) -> bool {
         Ok(r) => r,
         Err(_) => path,
     };
-    if has_dir_component(rel, &["history", "internal", "temp", "logs", "diagnostics", "crashdumps"])
-    {
+    if has_dir_component(
+        rel,
+        &[
+            "history",
+            "internal",
+            "temp",
+            "logs",
+            "diagnostics",
+            "crashdumps",
+        ],
+    ) {
         return true;
     }
     path.extension()
@@ -514,14 +525,13 @@ fn relative_path(root: &Path, path: &Path) -> Option<String> {
 /// fail to write, instead of erroring on every pass.
 pub fn windows_invalid_reason(rel_path: &str) -> Option<String> {
     const RESERVED: [&str; 22] = [
-        "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7",
-        "COM8", "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+        "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8",
+        "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
     ];
     for segment in rel_path.split('/') {
-        if let Some(bad) = segment
-            .chars()
-            .find(|c| matches!(c, '<' | '>' | ':' | '"' | '\\' | '|' | '?' | '*') || (*c as u32) < 0x20)
-        {
+        if let Some(bad) = segment.chars().find(|c| {
+            matches!(c, '<' | '>' | ':' | '"' | '\\' | '|' | '?' | '*') || (*c as u32) < 0x20
+        }) {
             return Some(format!("'{segment}' contains '{bad}'"));
         }
         if segment.ends_with(' ') || segment.ends_with('.') {
@@ -588,19 +598,25 @@ mod tests {
         std::fs::create_dir(root.join("sub")).unwrap();
         std::fs::write(root.join("sub/b.txt"), b"world").unwrap();
 
-        let s = db.reconcile_folder(folder, root, device, &ScanFilter::default()).unwrap();
+        let s = db
+            .reconcile_folder(folder, root, device, &ScanFilter::default())
+            .unwrap();
         assert_eq!(s.added, 2);
         assert_eq!(db.stats(folder).unwrap().file_count, 2);
 
         // Modify one file.
         std::fs::write(root.join("a.txt"), b"hello again").unwrap();
-        let s = db.reconcile_folder(folder, root, device, &ScanFilter::default()).unwrap();
+        let s = db
+            .reconcile_folder(folder, root, device, &ScanFilter::default())
+            .unwrap();
         assert_eq!(s.modified, 1);
         assert_eq!(s.unchanged, 1);
 
         // Delete one file.
         std::fs::remove_file(root.join("sub/b.txt")).unwrap();
-        let s = db.reconcile_folder(folder, root, device, &ScanFilter::default()).unwrap();
+        let s = db
+            .reconcile_folder(folder, root, device, &ScanFilter::default())
+            .unwrap();
         assert_eq!(s.deleted, 1);
         assert_eq!(db.stats(folder).unwrap().file_count, 1);
 

@@ -2,12 +2,6 @@
 resolver = "2"
 members = ["src-tauri", "crates/charly-core"]
 
-[workspace.package]
-version = "0.1.0"
-edition = "2021"
-authors = ["CharlySync"]
-license = "MIT"
-
 [workspace.dependencies]
 charly-core = { path = "crates/charly-core" }
 serde = { version = "1", features = ["derive"] }

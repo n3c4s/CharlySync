@@ -30,3 +30,5 @@ keyring = { version = "3", features = ["windows-native", "apple-native"] }
 tracing-appender = "0.2.5"
 walkdir = "2"
 blake3 = "1"
+tauri-plugin-updater = "2.14.1"
+tauri-plugin-process = "2.4.0"

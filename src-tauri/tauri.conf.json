@@ -24,8 +24,20 @@
       "csp": null
     }
   },
+  "plugins": {
+    "updater": {
+      "endpoints": [
+        "https://github.com/n3c4s/sneakernet/releases/latest/download/latest.json"
+      ],
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEI5NzVBMTgwQUQ3NkNENDAKUldSQXpYYXRnS0YxdVcyU2VVaDQ5NkpHZU8wMXBPRzJJOW5pRHRoZ0loSzR4Uk1aa3RzR2hscHgK",
+      "windows": {
+        "installMode": "passive"
+      }
+    }
+  },
   "bundle": {
     "active": true,
+    "createUpdaterArtifacts": true,
     "publisher": "UNSUPPORTED_",
     "category": "Utility",
     "shortDescription": "Sneakernet, pero sin las zapatillas",

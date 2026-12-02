@@ -14,6 +14,7 @@ import { useTranslation } from "react-i18next";
 import { useStore } from "../store";
 import { api } from "../lib/api";
 import { Badge, Button, Card, Input, SectionTitle, Toggle } from "../components/ui";
+import { UpdateCard } from "../components/UpdateCard";
 import { toast } from "../lib/toast";
 import { confirmAction } from "../lib/confirm";
 import type { RemoteStatus, S3Config } from "../lib/types";
@@ -160,7 +161,7 @@ function RemoteCard({ remote, onChanged }: { remote: RemoteStatus; onChanged: ()
 
 export function Settings() {
   const { t } = useTranslation();
-  const { remotes, refreshTransports } = useStore();
+  const { remotes, refreshTransports, coreVersion } = useStore();
 
   const [autostart, setAutostart] = useState(false);
 
@@ -259,6 +260,8 @@ export function Settings() {
 
   return (
     <div className="space-y-6">
+      <UpdateCard currentVersion={coreVersion} />
+
       <div>
         <SectionTitle title={t("settings.startupTitle")} subtitle={t("settings.startupSubtitle")} />
         <Card className="flex items-center justify-between p-4">

@@ -33,6 +33,17 @@ const COPY = {
     "dashboard.noActivity":
       "Aquí todavía no ha pasado nada. Añade una carpeta y empareja otra máquina.",
     "dashboard.noChartData": "Sin datos. Aún no has movido nada.",
+    "update.title": "Actualizaciones",
+    "update.subtitle": "Estás en la v{{version}}. Las descargas van firmadas: si la firma no cuadra, no se instala.",
+    "update.check": "Buscar",
+    "update.checking": "Mirando…",
+    "update.install": "Instalar v{{version}}",
+    "update.restart": "Reiniciar",
+    "update.idleHint": "Nadie ha mirado todavía si hay algo nuevo.",
+    "update.currentHint": "Vas al día. No hay nada más reciente.",
+    "update.foundHint": "Hay una v{{version}} esperando.",
+    "update.downloading": "Bajando…",
+    "update.readyHint": "Instalada. Reinicia para estrenarla.",
   },
   en: {
     "app.ticker":
@@ -62,6 +73,17 @@ const COPY = {
     "dashboard.noActivity":
       "Nothing has happened here yet. Add a folder and pair another machine.",
     "dashboard.noChartData": "No data. You haven't moved anything yet.",
+    "update.title": "Updates",
+    "update.subtitle": "You're on v{{version}}. Downloads are signed: if the signature doesn't match, it doesn't install.",
+    "update.check": "Check",
+    "update.checking": "Looking…",
+    "update.install": "Install v{{version}}",
+    "update.restart": "Restart",
+    "update.idleHint": "Nobody has looked for anything new yet.",
+    "update.currentHint": "You're current. Nothing newer out there.",
+    "update.foundHint": "There's a v{{version}} waiting.",
+    "update.downloading": "Downloading…",
+    "update.readyHint": "Installed. Restart to use it.",
   },
 };
 

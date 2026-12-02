@@ -147,7 +147,12 @@ impl P2pNode {
 
     /// Open an authenticated connection to a peer identified by its
     /// `EndpointId` string.
-    pub async fn connect(&self, node_id: &str, auth: Option<String>, device_name: String) -> Result<PeerConnection> {
+    pub async fn connect(
+        &self,
+        node_id: &str,
+        auth: Option<String>,
+        device_name: String,
+    ) -> Result<PeerConnection> {
         connect_via(&self.endpoint, node_id, auth, device_name).await
     }
 
@@ -231,8 +236,7 @@ impl PeerConnection {
             .map_err(|e| CoreError::Other(anyhow::anyhow!("finish failed: {e}")))?;
 
         let payload = read_frame(&mut recv).await?;
-        String::from_utf8(payload)
-            .map_err(|e| CoreError::Other(anyhow::anyhow!("bad digest: {e}")))
+        String::from_utf8(payload).map_err(|e| CoreError::Other(anyhow::anyhow!("bad digest: {e}")))
     }
 
     /// Fetch a peer's workspace manifest as raw JSON. Peers running a protocol
@@ -272,7 +276,10 @@ impl PeerConnection {
         // while a file whose content changed meanwhile gets a fresh staging
         // file rather than being appended to.
         let tmp = temp_path_for(dest, expected_hash);
-        let offset = tokio::fs::metadata(&tmp).await.map(|m| m.len()).unwrap_or(0);
+        let offset = tokio::fs::metadata(&tmp)
+            .await
+            .map(|m| m.len())
+            .unwrap_or(0);
 
         let (mut send, mut recv) = self
             .conn
@@ -385,19 +392,15 @@ async fn accept_loop(endpoint: Endpoint, handler: Arc<dyn P2pHandler>) {
 async fn handle_conn(conn: Connection, handler: Arc<dyn P2pHandler>) {
     let peer = conn.remote_id().to_string();
     tracing::debug!(%peer, "peer connected");
-    loop {
-        match conn.accept_bi().await {
-            Ok((send, recv)) => {
-                let handler = handler.clone();
-                let peer = peer.clone();
-                tokio::spawn(async move {
-                    if let Err(e) = serve_request(send, recv, handler, &peer).await {
-                        tracing::debug!("request handling ended: {e}");
-                    }
-                });
+    // Ends when accept_bi fails, which is how a closed connection reports.
+    while let Ok((send, recv)) = conn.accept_bi().await {
+        let handler = handler.clone();
+        let peer = peer.clone();
+        tokio::spawn(async move {
+            if let Err(e) = serve_request(send, recv, handler, &peer).await {
+                tracing::debug!("request handling ended: {e}");
             }
-            Err(_) => break, // connection closed
-        }
+        });
     }
 }
 
@@ -574,12 +577,12 @@ mod tests {
             files: sample_index(),
             file_path: PathBuf::new(),
         });
-        let server = tokio::spawn(async move { serve_request(server_send, server_recv, handler, "peer").await });
+        let server =
+            tokio::spawn(
+                async move { serve_request(server_send, server_recv, handler, "peer").await },
+            );
 
-        let req = test_envelope(Request::Index {
-            folder: "f".into(),
-        })
-        .unwrap();
+        let req = test_envelope(Request::Index { folder: "f".into() }).unwrap();
         write_frame(&mut client_send, &req).await.unwrap();
         client_send.shutdown().await.unwrap();
 
@@ -607,9 +610,7 @@ mod tests {
         let req = serde_json::to_vec(&Envelope {
             auth: None,
             device_name: "stranger".into(),
-            request: Request::Index {
-                folder: "f".into(),
-            },
+            request: Request::Index { folder: "f".into() },
         })
         .unwrap();
         write_frame(&mut client_send, &req).await.unwrap();
@@ -628,7 +629,10 @@ mod tests {
             files: sample_index(),
             file_path: PathBuf::new(),
         });
-        let server = tokio::spawn(async move { serve_request(server_send, server_recv, handler, "peer").await });
+        let server =
+            tokio::spawn(
+                async move { serve_request(server_send, server_recv, handler, "peer").await },
+            );
 
         let req = test_envelope(Request::Workspace).unwrap();
         write_frame(&mut client_send, &req).await.unwrap();
@@ -654,7 +658,10 @@ mod tests {
             files: sample_index(),
             file_path: path,
         });
-        let server = tokio::spawn(async move { serve_request(server_send, server_recv, handler, "peer").await });
+        let server =
+            tokio::spawn(
+                async move { serve_request(server_send, server_recv, handler, "peer").await },
+            );
 
         let req = test_envelope(Request::File {
             folder: "f".into(),
@@ -685,7 +692,10 @@ mod tests {
             files: sample_index(),
             file_path: PathBuf::new(),
         });
-        let server = tokio::spawn(async move { serve_request(server_send, server_recv, handler, "peer").await });
+        let server =
+            tokio::spawn(
+                async move { serve_request(server_send, server_recv, handler, "peer").await },
+            );
 
         let req = test_envelope(Request::File {
             folder: "f".into(),

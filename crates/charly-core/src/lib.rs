@@ -30,10 +30,10 @@ pub use engine::{
     ConflictEntry, DeviceInfo, DiscoveredFolder, Engine, EngineEvent, FolderStatus, RemoteStatus,
     SyncStats, WorkspaceFolder,
 };
-pub use sync_engine::{decide, SyncDecision};
 pub use error::{CoreError, Result};
 pub use identity::{ClusterSecret, DeviceIdentity};
 pub use index::{FolderStats, IndexedFile, ReconcileSummary};
+pub use sync_engine::{decide, SyncDecision};
 pub use transport_s3::{S3File, S3Listing};
 
 /// Library version, surfaced to the UI as a sanity check that the
