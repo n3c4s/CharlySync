@@ -30,13 +30,16 @@ export function SyncProgressBar() {
   const uploading = progress.phase === "upload";
 
   return (
-    <div className="border-b border-slate-200 bg-indigo-50/60 px-6 py-2 dark:border-slate-800 dark:bg-indigo-950/30">
+    <div className="border-b border-slate-200 bg-spray/5 px-6 py-2 dark:border-slate-800 dark:bg-spray/10">
       <div className="mb-1.5 flex items-center gap-2 text-xs">
         {uploading ? (
-          <CloudUpload size={14} className="shrink-0 text-indigo-500 dark:text-indigo-400" />
+          <CloudUpload size={14} className="shrink-0 text-spray dark:text-spray" />
         ) : (
-          <CloudDownload size={14} className="shrink-0 text-indigo-500 dark:text-indigo-400" />
+          <CloudDownload size={14} className="shrink-0 text-spray dark:text-spray" />
         )}
+        <span className="shrink-0 rounded bg-spray/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-spray dark:bg-spray/100/20 dark:text-spray">
+          {progress.transport}
+        </span>
         <span className="font-medium text-slate-700 dark:text-slate-200">
           {uploading
             ? t("progress.uploading", { folder: folderLabel })
@@ -58,7 +61,7 @@ export function SyncProgressBar() {
       </div>
       <div className="h-1.5 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
         <div
-          className="h-full rounded-full bg-indigo-500 transition-[width] duration-300 ease-linear dark:bg-indigo-400"
+          className="h-full rounded-full bg-spray/100 transition-[width] duration-300 ease-linear dark:bg-spray"
           style={{ width: `${pct}%` }}
         />
       </div>

@@ -34,6 +34,7 @@ data-encoding = "2"
 # P2P transport (QUIC, NAT traversal, relays + discovery)
 iroh = "1"
 futures-lite = "2"
+futures = "0.3"
 
 # Object storage backends: S3-compatible, Google Cloud, Azure, WebDAV/HTTP
 object_store = { version = "0.14", features = ["aws", "gcp", "azure", "http"] }
@@ -43,6 +44,7 @@ time = { version = "0.3", features = ["formatting", "macros"] }
 ignore = "0.4.28"
 unicode-normalization = "0.1.25"
 globset = "0.4.18"
+iroh-mdns-address-lookup = "0.6.1"
 
 # iroh pulls `wmi` (via netwatch) on Windows for network-interface discovery.
 # wmi 0.18.4 is broken: it mixes the `windows` 0.61 umbrella with `windows-core`

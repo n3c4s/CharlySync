@@ -1,4 +1,4 @@
-//! Blackpixel Sync Tauri backend.
+//! SNEAKERNET_ Tauri backend.
 //!
 //! This thin layer exposes the pure `charly-core` engine to the React UI via
 //! Tauri commands and events. Business logic lives in `charly-core`.
@@ -29,9 +29,9 @@ pub(crate) struct TrayHandles {
 /// is treated as English; everything else defaults to Spanish).
 pub(crate) fn tray_labels(lang: &str) -> (&'static str, &'static str, &'static str) {
     if lang.starts_with("en") {
-        ("Open Blackpixel Sync", "Sync now", "Quit")
+        ("Open SNEAKERNET_", "Sync now", "Quit")
     } else {
-        ("Abrir Blackpixel Sync", "Sincronizar ahora", "Salir")
+        ("Abrir SNEAKERNET_", "Sincronizar ahora", "Salir")
     }
 }
 
@@ -61,7 +61,7 @@ fn setup_tray(app: &tauri::AppHandle) -> tauri::Result<TrayHandles> {
 
     TrayIconBuilder::with_id("main-tray")
         .icon(app.default_window_icon().cloned().expect("window icon"))
-        .tooltip("Blackpixel Sync")
+        .tooltip("SNEAKERNET_")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id.as_ref() {
@@ -90,6 +90,39 @@ fn setup_tray(app: &tauri::AppHandle) -> tauri::Result<TrayHandles> {
     Ok(TrayHandles { show, sync, quit })
 }
 
+/// Carry an existing install over from the pre-rebrand bundle identifier.
+///
+/// The data directory is derived from the identifier, so renaming the app
+/// would otherwise strand the device keypair, the cluster secret and every
+/// configured folder, and the machine would rejoin the cluster as a stranger.
+/// The old directory is left untouched as a fallback.
+fn adopt_legacy_data_dir(data_dir: &std::path::Path) {
+    if data_dir.join("identity.json").exists() {
+        return;
+    }
+    let Some(legacy) = data_dir
+        .parent()
+        .map(|p| p.join("one.blackpixel.sync"))
+        .filter(|p| p.join("identity.json").exists())
+    else {
+        return;
+    };
+
+    if let Err(e) = std::fs::create_dir_all(data_dir) {
+        eprintln!("could not create data dir: {e}");
+        return;
+    }
+    // Only the state that defines this device; caches and logs regenerate.
+    for name in ["identity.json", "config.json", "index.sqlite"] {
+        let (from, to) = (legacy.join(name), data_dir.join(name));
+        if from.exists() && !to.exists() {
+            if let Err(e) = std::fs::copy(&from, &to) {
+                eprintln!("could not carry over {name}: {e}");
+            }
+        }
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -105,9 +138,10 @@ pub fn run() {
             app.manage(tray);
             app.manage(disk_clone::SharedCloneState::default());
             // Anchor all persistent state under the platform app-data dir,
-            // e.g. %APPDATA%/one.blackpixel.sync on Windows or
-            // ~/Library/Application Support/one.blackpixel.sync on macOS.
+            // e.g. %APPDATA%/one.unsupported.sneakernet on Windows or
+            // ~/Library/Application Support/one.unsupported.sneakernet on macOS.
             let data_dir = app.path().app_data_dir()?;
+            adopt_legacy_data_dir(&data_dir);
 
             // Engine logs go to a daily-rolling file so problems in the
             // installed app (which has no console) stay diagnosable.
@@ -116,7 +150,7 @@ pub fn run() {
             let (log_writer, log_guard) =
                 tracing_appender::non_blocking(tracing_appender::rolling::daily(
                     &log_dir,
-                    "blackpixel.log",
+                    "sneakernet.log",
                 ));
             app.manage(log_guard);
             tracing_subscriber::fmt()
@@ -137,8 +171,8 @@ pub fn run() {
             tracing::info!(node_id = %engine.device_info().node_id, "engine initialized");
 
             // Load the E2E master passphrase from the credential store, if set.
-            if let Ok(entry) = commands::e2e_entry() {
-                if let Ok(passphrase) = entry.get_password() {
+            {
+                if let Some(passphrase) = commands::stored_e2e_master() {
                     engine.set_e2e_master(Some(passphrase));
                 }
             }
@@ -223,6 +257,8 @@ pub fn run() {
             commands::set_device_name,
             commands::create_cluster,
             commands::join_cluster,
+            commands::invite_code,
+            commands::join_invite,
             commands::list_folders,
             commands::folder_statuses,
             commands::add_folder,

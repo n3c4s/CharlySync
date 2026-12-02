@@ -2,6 +2,21 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* UNSUPPORTED_ brand palette (unsupported.one). */
+@theme {
+  --color-ink: #0a0a0a;
+  --color-ink-2: #111111;
+  --color-ink-3: #1a1a1a;
+  --color-paper: #f2f2ee;
+  --color-paper-dim: #bdbdb6;
+  --color-paper-mute: #7a7a74;
+  --color-spray: #ff1f8f;
+
+  --font-display: "Archivo", "Inter", sans-serif;
+  --font-sans: "Inter", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+}
+
 :root {
   color-scheme: light;
 }
@@ -18,11 +33,17 @@ body,
 }
 
 body {
-  font-family: "Segoe UI Variable Text", "Segoe UI", ui-sans-serif, system-ui,
-    -apple-system, Roboto, Helvetica, Arial, sans-serif;
+  font-family: "Inter", "Segoe UI Variable Text", "Segoe UI", ui-sans-serif,
+    system-ui, -apple-system, Roboto, Helvetica, Arial, sans-serif;
   -webkit-font-smoothing: antialiased;
   font-size: 14px;
   letter-spacing: -0.006em;
+}
+
+/* Wordmarks and headings use the condensed-capable display face. */
+.font-display {
+  font-family: "Archivo", "Inter", sans-serif;
+  font-stretch: 94%;
 }
 
 /* Numbers align in lists (sizes, dates, counters). */
@@ -52,7 +73,7 @@ table {
 }
 
 ::selection {
-  background: rgb(99 102 241 / 0.25);
+  background: rgb(255 31 143 / 0.3);
 }
 
 /* Allow the custom Tauri window to be dragged by elements marked with it. */

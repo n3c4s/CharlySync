@@ -18,7 +18,7 @@ i18n
     interpolation: { escapeValue: false },
     detection: {
       order: ["localStorage", "navigator"],
-      lookupLocalStorage: "blackpixelsync.lang",
+      lookupLocalStorage: "sneakernet.lang",
       caches: ["localStorage"],
     },
   });

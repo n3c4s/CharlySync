@@ -1,9 +1,9 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Blackpixel Sync",
-  "mainBinaryName": "Blackpixel Sync",
+  "productName": "SNEAKERNET_",
+  "mainBinaryName": "SNEAKERNET_",
   "version": "0.18.0",
-  "identifier": "one.blackpixel.sync",
+  "identifier": "one.unsupported.sneakernet",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1420",
@@ -13,7 +13,7 @@
   "app": {
     "windows": [
       {
-        "title": "Blackpixel Sync",
+        "title": "SNEAKERNET_",
         "width": 1100,
         "height": 740,
         "minWidth": 900,
@@ -26,10 +26,10 @@
   },
   "bundle": {
     "active": true,
-    "publisher": "Blackpixel",
+    "publisher": "UNSUPPORTED_",
     "category": "Utility",
-    "shortDescription": "Sincronización P2P + S3 entre tus PCs",
-    "longDescription": "Blackpixel Sync mantiene tus carpetas sincronizadas automáticamente entre tus equipos usando P2P directo (iroh) y S3 como relevo siempre disponible. Por blackpixel.one",
+    "shortDescription": "Sneakernet, pero sin las zapatillas",
+    "longDescription": "SNEAKERNET_ mantiene tus carpetas idénticas en todas tus máquinas sin que tengas que pasearte con un disco duro. P2P directo (iroh) cuando los equipos coinciden encendidos, y un bucket como relevo cuando no. Por unsupported.one",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

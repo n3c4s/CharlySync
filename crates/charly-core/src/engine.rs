@@ -7,6 +7,7 @@
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, RwLock};
 
+use futures::stream::StreamExt;
 use serde::{Deserialize, Serialize};
 use tokio::sync::broadcast;
 
@@ -50,6 +51,10 @@ struct EngineInner {
     /// without errors; combined with an unchanged manifest this lets a pass
     /// skip all remote calls.
     clean_push: Mutex<std::collections::HashSet<(String, String)>>,
+    /// (peer, folder) -> the remote and local index digests at the end of the
+    /// last clean pull. While both still match there is provably nothing to
+    /// do, so the pass skips fetching the index entirely.
+    peer_digests: Mutex<std::collections::HashMap<(String, String), (String, String)>>,
     /// Active files-on-demand mounts, by folder id.
     #[cfg(windows)]
     mounts: Mutex<std::collections::HashMap<String, crate::cloud_files::OnDemandMount>>,
@@ -192,6 +197,8 @@ pub enum EngineEvent {
 struct SyncProgressEmitter {
     engine: Engine,
     folder_id: String,
+    /// Which transport is moving the bytes: "p2p" or "s3".
+    transport: &'static str,
     phase: &'static str,
     total_files: u64,
     total_bytes: u64,
@@ -206,10 +213,18 @@ struct ProgressState {
 }
 
 impl SyncProgressEmitter {
-    fn new(engine: &Engine, folder_id: &str, phase: &'static str, total_files: u64, total_bytes: u64) -> Self {
+    fn new(
+        engine: &Engine,
+        folder_id: &str,
+        transport: &'static str,
+        phase: &'static str,
+        total_files: u64,
+        total_bytes: u64,
+    ) -> Self {
         Self {
             engine: engine.clone(),
             folder_id: folder_id.to_string(),
+            transport,
             phase,
             total_files,
             total_bytes,
@@ -229,7 +244,7 @@ impl SyncProgressEmitter {
         }
         state.last_emit = Some(std::time::Instant::now());
         self.engine.emit(EngineEvent::SyncProgress {
-            transport: "s3".into(),
+            transport: self.transport.into(),
             folder_id: self.folder_id.clone(),
             phase: self.phase.into(),
             current_file: state.current_file.clone(),
@@ -319,6 +334,7 @@ impl Engine {
                 dirty: std::sync::atomic::AtomicBool::new(false),
                 e2e: Mutex::new(None),
                 clean_push: Mutex::new(std::collections::HashSet::new()),
+                peer_digests: Mutex::new(std::collections::HashMap::new()),
                 #[cfg(windows)]
                 mounts: Mutex::new(std::collections::HashMap::new()),
                 last_synced: Mutex::new(std::collections::HashMap::new()),
@@ -395,6 +411,33 @@ impl Engine {
         let mut state = self.state_mut();
         state.identity.join_cluster(code)?;
         self.persist_identity(&state)
+    }
+
+    /// A single code that carries everything a second machine needs: the
+    /// cluster secret and this device's node id. Pasting it is the whole
+    /// setup — the other device pairs back automatically on first contact.
+    pub fn invite_code(&self) -> Result<String> {
+        let state = self.state();
+        let cluster = state
+            .identity
+            .cluster()
+            .ok_or_else(|| CoreError::Config("this device is not in a cluster yet".into()))?;
+        Ok(format!("{}.{}", cluster.to_code(), state.identity.node_id()))
+    }
+
+    /// Accept an invite produced by [`Engine::invite_code`]: join its cluster
+    /// and pair with the device that issued it.
+    pub fn join_invite(&self, code: &str) -> Result<()> {
+        let code = code.trim();
+        let (cluster_code, node_id) = code
+            .split_once('.')
+            .ok_or_else(|| CoreError::Config("that invite code is malformed".into()))?;
+        self.join_cluster(cluster_code)?;
+        self.add_peer(node_id, "Nuevo dispositivo")?;
+        self.inner
+            .dirty
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+        Ok(())
     }
 
     // ---- Folder configuration ----------------------------------------------
@@ -751,7 +794,8 @@ impl Engine {
                 .ok_or_else(|| CoreError::Config("p2p node is not running".into()))?
                 .endpoint()
         };
-        crate::transport_p2p::connect_via(&endpoint, node_id).await
+        let (auth, device_name) = self.credentials_for(node_id);
+        crate::transport_p2p::connect_via(&endpoint, node_id, auth, device_name).await
     }
 
     // ---- Synchronization ----------------------------------------------------
@@ -761,33 +805,39 @@ impl Engine {
     pub async fn pull_folder_from_peer(&self, peer: &str, folder_id: &str) -> Result<SyncStats> {
         let root = self.folder_path(folder_id)?;
         let conn = self.connect_peer(peer).await?;
+
+        // Nothing can have changed on either side if both fingerprints still
+        // match the ones from the last clean pull, so the index (which can be
+        // megabytes on a large folder) never crosses the wire.
+        let cache_key = (peer.to_string(), folder_id.to_string());
+        let local_digest = crate::index::index_digest(&self.inner.index.list_all(folder_id)?);
+        let remote_digest = conn.fetch_index_digest(folder_id).await.ok();
+        if let Some(remote_digest) = &remote_digest {
+            let cached = self.inner.peer_digests.lock().unwrap().get(&cache_key).cloned();
+            if cached.as_ref() == Some(&(remote_digest.clone(), local_digest.clone())) {
+                return Ok(SyncStats::default());
+            }
+        }
+
         let remote_index = conn.fetch_index(folder_id).await?;
         let mut stats = SyncStats::default();
 
+        // Decide everything first: the cheap metadata-only outcomes are applied
+        // straight away, and the downloads are collected so the progress bar
+        // knows its file and byte totals before the first byte moves.
+        let mut downloads = Vec::new();
         for remote in remote_index {
             let local = self.inner.index.get(folder_id, &remote.rel_path)?;
             let dest = resolve_path(&root, &remote.rel_path);
 
             match decide(local.as_ref(), &remote) {
                 SyncDecision::Skip => {}
-                SyncDecision::Fetch { version } => {
-                    if conn.fetch_file(folder_id, &remote.rel_path, &dest).await? {
-                        self.record_present(folder_id, &remote, version)?;
-                        stats.downloaded += 1;
-                    }
-                }
+                SyncDecision::Fetch { version } => downloads.push((remote, version, false)),
+                SyncDecision::ConflictFetch { version } => downloads.push((remote, version, true)),
                 SyncDecision::Delete { version } => {
                     delete_local_file(&dest)?;
                     self.record_tombstone(folder_id, &remote.rel_path, version)?;
                     stats.deleted += 1;
-                }
-                SyncDecision::ConflictFetch { version } => {
-                    make_conflict_copy(&root, &remote.rel_path, peer)?;
-                    if conn.fetch_file(folder_id, &remote.rel_path, &dest).await? {
-                        self.record_present(folder_id, &remote, version)?;
-                        stats.downloaded += 1;
-                        stats.conflicts += 1;
-                    }
                 }
                 SyncDecision::ConflictDelete { version } => {
                     make_conflict_copy(&root, &remote.rel_path, peer)?;
@@ -807,7 +857,97 @@ impl Engine {
             }
         }
 
+        if downloads.is_empty() {
+            self.remember_digests(cache_key, remote_digest, folder_id);
+            return Ok(stats);
+        }
+
+        let total_bytes: u64 = downloads.iter().map(|(r, _, _)| r.size).sum();
+        let progress = SyncProgressEmitter::new(
+            self,
+            folder_id,
+            "p2p",
+            "download",
+            downloads.len() as u64,
+            total_bytes,
+        );
+        let byte_fn = progress.byte_fn();
+
+        // Several files in flight at once: QUIC multiplexes them over the one
+        // connection, so the per-file round trip overlaps with real transfer
+        // instead of being paid serially.
+        let fetched: Vec<Result<_>> = futures::stream::iter(downloads)
+            .map(|(remote, version, conflict)| {
+                let (conn, root, progress, byte_fn) = (&conn, &root, &progress, byte_fn.clone());
+                async move {
+                    let dest = resolve_path(root, &remote.rel_path);
+                    if conflict {
+                        make_conflict_copy(root, &remote.rel_path, peer)?;
+                    }
+                    progress.start_file(&remote.rel_path);
+                    let found = conn
+                        .fetch_file(
+                            folder_id,
+                            &remote.rel_path,
+                            &dest,
+                            &remote.hash,
+                            Some(byte_fn),
+                        )
+                        .await?;
+                    progress.file_done();
+                    Ok((remote, version, conflict, found))
+                }
+            })
+            .buffer_unordered(crate::transport_p2p::MAX_CONCURRENT_FILES)
+            .collect()
+            .await;
+
+        // The index is only touched here, on the single-threaded tail, so a
+        // file that failed mid-transfer is simply retried on the next pass.
+        let mut had_errors = false;
+        for outcome in fetched {
+            match outcome {
+                Ok((remote, version, conflict, true)) => {
+                    self.record_present(folder_id, &remote, version)?;
+                    stats.downloaded += 1;
+                    if conflict {
+                        stats.conflicts += 1;
+                    }
+                }
+                Ok((_, _, _, false)) => {}
+                Err(e) => {
+                    had_errors = true;
+                    tracing::warn!("p2p fetch from {peer} failed: {e}");
+                }
+            }
+        }
+
+        // Only a pass that moved everything it meant to may be skipped next
+        // time; otherwise the failed files would never be retried.
+        if !had_errors {
+            self.remember_digests(cache_key, remote_digest, folder_id);
+        }
+
         Ok(stats)
+    }
+
+    /// Record the index fingerprints that let the next pass against this peer
+    /// and folder be skipped.
+    fn remember_digests(
+        &self,
+        key: (String, String),
+        remote_digest: Option<String>,
+        folder_id: &str,
+    ) {
+        let (Some(remote), Ok(local)) = (remote_digest, self.inner.index.list_all(folder_id))
+        else {
+            return;
+        };
+        self.inner
+            .peer_digests
+            .lock()
+            .unwrap()
+            .insert(key, (remote, crate::index::index_digest(&local)));
     }
 
     /// Record that a freshly-downloaded file is now present locally, matching
@@ -1547,7 +1687,7 @@ impl Engine {
         }
     }
 
-    /// Create the "Blackpixel Cloud" folder: a files-on-demand mirror of the
+    /// Create the "SNEAKERNET_ Cloud" folder: a files-on-demand mirror of the
     /// entire bucket whose files appear as Windows Explorer placeholders and
     /// download when opened.
     #[cfg(windows)]
@@ -1571,7 +1711,7 @@ impl Engine {
 
         let folder = FolderConfig {
             id: random_id(),
-            label: "Blackpixel Cloud".to_string(),
+            label: "SNEAKERNET_ Cloud".to_string(),
             path: local_path,
             enabled: true,
             encrypted: false,
@@ -2101,6 +2241,7 @@ impl Engine {
             let progress = SyncProgressEmitter::new(
                 self,
                 folder_id,
+                "s3",
                 "upload",
                 to_upload.len() as u64,
                 total_bytes,
@@ -2261,7 +2402,7 @@ impl Engine {
                 actions.push((remote, local, decision));
             }
             let progress = (dl_files > 0).then(|| {
-                SyncProgressEmitter::new(self, folder_id, "download", dl_files, dl_bytes)
+                SyncProgressEmitter::new(self, folder_id, "s3", "download", dl_files, dl_bytes)
             });
             let byte_fn = progress.as_ref().map(|p| p.byte_fn());
 
@@ -2404,6 +2545,49 @@ impl Engine {
 }
 
 impl P2pHandler for Engine {
+    fn authorize(&self, peer: &str, auth: Option<&str>, device_name: &str) -> bool {
+        {
+            let state = self.state();
+            if state.config.peers.iter().any(|p| p.node_id == peer) {
+                return true;
+            }
+            let Some(cluster) = state.identity.cluster() else {
+                return false;
+            };
+            // The caller proves it holds the cluster secret; the proof is tied
+            // to this exact pair of devices, so it cannot be replayed onwards.
+            if auth != Some(cluster.proof(peer, &state.identity.node_id()).as_str()) {
+                return false;
+            }
+        }
+
+        // A device that proved cluster membership is one of ours: pair with it
+        // so syncing also flows back the other way without manual setup.
+        let label = if device_name.is_empty() {
+            format!("{}…", &peer[..peer.len().min(8)])
+        } else {
+            device_name.to_string()
+        };
+        if let Err(e) = self.add_peer(peer, label.clone()) {
+            tracing::warn!("could not auto-pair {label}: {e}");
+        } else {
+            self.emit(EngineEvent::Log {
+                level: "info".into(),
+                message: format!("Paired automatically with {label}"),
+            });
+        }
+        true
+    }
+
+    fn credentials_for(&self, peer: &str) -> (Option<String>, String) {
+        let state = self.state();
+        let proof = state
+            .identity
+            .cluster()
+            .map(|c| c.proof(&state.identity.node_id(), peer));
+        (proof, state.identity.name().to_string())
+    }
+
     fn local_index(&self, folder: &str) -> Vec<IndexedFile> {
         self.inner.index.list_all(folder).unwrap_or_default()
     }
@@ -2554,5 +2738,5 @@ fn default_device_name() -> String {
         .or_else(|_| std::env::var("HOSTNAME"))
         .ok()
         .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "BlackpixelSync-Device".to_string())
+        .unwrap_or_else(|| "Sneakernet-Device".to_string())
 }

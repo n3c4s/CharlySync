@@ -23,6 +23,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use crate::error::{CoreError, Result};
 use crate::index::IndexedFile;
+use crate::transport_s3::ByteProgress;
 
 /// Application-layer protocol identifier negotiated on every connection.
 pub const ALPN: &[u8] = b"charlysync/sync/1";
@@ -30,16 +31,49 @@ pub const ALPN: &[u8] = b"charlysync/sync/1";
 /// Maximum size of a single JSON control frame (64 MiB) to bound allocations.
 const MAX_FRAME: u32 = 64 * 1024 * 1024;
 
-/// Copy buffer size for file streaming.
-const IO_BUF: usize = 64 * 1024;
+/// Copy buffer size for file streaming. Large enough that a multi-gigabyte
+/// transfer is not dominated by per-chunk syscalls and tokio blocking hops.
+const IO_BUF: usize = 512 * 1024;
+
+/// How many files to pull from one peer at a time. QUIC multiplexes streams
+/// over the single connection, so overlapping requests hides the per-file
+/// round trip that otherwise dominates folders full of small files.
+pub const MAX_CONCURRENT_FILES: usize = 8;
+
+/// What the puller sends on every stream: the request plus proof that it
+/// belongs in this cluster.
+///
+/// QUIC already tells the server *which* device is calling, but not whether
+/// that device is allowed to read these folders. Without the proof, anyone who
+/// learned a node id could pull its contents.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Envelope {
+    /// Cluster proof bound to (caller, callee); absent on devices that have
+    /// not joined a cluster yet.
+    #[serde(default)]
+    auth: Option<String>,
+    /// The caller's display name, so a device it auto-pairs with can label it.
+    #[serde(default)]
+    device_name: String,
+    request: Request,
+}
 
 /// A request sent by the puller over a fresh bidirectional stream.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 enum Request {
     /// Ask for the full index (including tombstones) of a folder.
     Index { folder: String },
-    /// Ask for the content of a single file.
-    File { folder: String, path: String },
+    /// Ask only for a fingerprint of that index, so an unchanged folder costs
+    /// one small round trip instead of the whole index.
+    IndexDigest { folder: String },
+    /// Ask for the content of a single file, starting at `offset` so an
+    /// interrupted transfer can pick up where it stopped.
+    File {
+        folder: String,
+        path: String,
+        #[serde(default)]
+        offset: u64,
+    },
     /// Ask which folders the peer publishes, so a device can adopt them
     /// without being told their ids by hand.
     Workspace,
@@ -48,6 +82,13 @@ enum Request {
 /// Server-side hook the transport calls to answer peer requests. Implemented by
 /// the engine.
 pub trait P2pHandler: Send + Sync + 'static {
+    /// Decide whether `peer` may read this device's folders, given the cluster
+    /// proof it presented. Implementations may also use this to auto-pair a
+    /// device that proved it shares the cluster secret.
+    fn authorize(&self, peer: &str, auth: Option<&str>, device_name: &str) -> bool;
+    /// Credentials to attach to outgoing requests to `peer`: the cluster proof
+    /// and this device's display name.
+    fn credentials_for(&self, peer: &str) -> (Option<String>, String);
     /// Full index (including tombstones) for a folder this device hosts.
     fn local_index(&self, folder: &str) -> Vec<IndexedFile>;
     /// Resolve a folder-relative path to an absolute on-disk path, if the
@@ -73,6 +114,11 @@ impl P2pNode {
         let endpoint = Endpoint::builder(presets::N0)
             .secret_key(secret_key)
             .alpns(vec![ALPN.to_vec()])
+            // The n0 preset only resolves peers through DNS and public relays.
+            // mDNS lets two machines on the same LAN find each other's local
+            // address immediately and transfer directly instead of being
+            // relayed across the internet.
+            .address_lookup(iroh_mdns_address_lookup::MdnsAddressLookup::builder())
             .bind()
             .await
             .map_err(|e| CoreError::Other(anyhow::anyhow!("iroh bind failed: {e}")))?;
@@ -101,8 +147,8 @@ impl P2pNode {
 
     /// Open an authenticated connection to a peer identified by its
     /// `EndpointId` string.
-    pub async fn connect(&self, node_id: &str) -> Result<PeerConnection> {
-        connect_via(&self.endpoint, node_id).await
+    pub async fn connect(&self, node_id: &str, auth: Option<String>, device_name: String) -> Result<PeerConnection> {
+        connect_via(&self.endpoint, node_id, auth, device_name).await
     }
 
     /// Gracefully shut the node down.
@@ -113,22 +159,42 @@ impl P2pNode {
 }
 
 /// Connect to a peer by `EndpointId` string using the given endpoint.
-pub async fn connect_via(endpoint: &Endpoint, node_id: &str) -> Result<PeerConnection> {
+pub async fn connect_via(
+    endpoint: &Endpoint,
+    node_id: &str,
+    auth: Option<String>,
+    device_name: String,
+) -> Result<PeerConnection> {
     let endpoint_id = EndpointId::from_str(node_id)
         .map_err(|e| CoreError::Other(anyhow::anyhow!("invalid endpoint id: {e}")))?;
     let conn = endpoint
         .connect(endpoint_id, ALPN)
         .await
         .map_err(|e| CoreError::Other(anyhow::anyhow!("connect failed: {e}")))?;
-    Ok(PeerConnection { conn })
+    Ok(PeerConnection {
+        conn,
+        auth,
+        device_name,
+    })
 }
 
 /// An open connection to a single peer. Each request runs on its own stream.
 pub struct PeerConnection {
     conn: Connection,
+    auth: Option<String>,
+    device_name: String,
 }
 
 impl PeerConnection {
+    /// Wrap a request with this connection's credentials.
+    fn envelope(&self, request: Request) -> Result<Vec<u8>> {
+        Ok(serde_json::to_vec(&Envelope {
+            auth: self.auth.clone(),
+            device_name: self.device_name.clone(),
+            request,
+        })?)
+    }
+
     /// Fetch a peer's full folder index.
     pub async fn fetch_index(&self, folder: &str) -> Result<Vec<IndexedFile>> {
         let (mut send, mut recv) = self
@@ -137,7 +203,7 @@ impl PeerConnection {
             .await
             .map_err(|e| CoreError::Other(anyhow::anyhow!("open_bi failed: {e}")))?;
 
-        let req = serde_json::to_vec(&Request::Index {
+        let req = self.envelope(Request::Index {
             folder: folder.to_string(),
         })?;
         write_frame(&mut send, &req).await?;
@@ -147,6 +213,26 @@ impl PeerConnection {
         let payload = read_frame(&mut recv).await?;
         let files: Vec<IndexedFile> = serde_json::from_slice(&payload)?;
         Ok(files)
+    }
+
+    /// Fetch the fingerprint of a peer's folder index.
+    pub async fn fetch_index_digest(&self, folder: &str) -> Result<String> {
+        let (mut send, mut recv) = self
+            .conn
+            .open_bi()
+            .await
+            .map_err(|e| CoreError::Other(anyhow::anyhow!("open_bi failed: {e}")))?;
+
+        let req = self.envelope(Request::IndexDigest {
+            folder: folder.to_string(),
+        })?;
+        write_frame(&mut send, &req).await?;
+        send.finish()
+            .map_err(|e| CoreError::Other(anyhow::anyhow!("finish failed: {e}")))?;
+
+        let payload = read_frame(&mut recv).await?;
+        String::from_utf8(payload)
+            .map_err(|e| CoreError::Other(anyhow::anyhow!("bad digest: {e}")))
     }
 
     /// Fetch a peer's workspace manifest as raw JSON. Peers running a protocol
@@ -159,7 +245,7 @@ impl PeerConnection {
             .await
             .map_err(|e| CoreError::Other(anyhow::anyhow!("open_bi failed: {e}")))?;
 
-        let req = serde_json::to_vec(&Request::Workspace)?;
+        let req = self.envelope(Request::Workspace)?;
         write_frame(&mut send, &req).await?;
         send.finish()
             .map_err(|e| CoreError::Other(anyhow::anyhow!("finish failed: {e}")))?;
@@ -170,16 +256,34 @@ impl PeerConnection {
     /// Download a single file from the peer into `dest`. Returns `false` if the
     /// peer did not have the file. Writes to a temporary file first, then
     /// atomically renames into place.
-    pub async fn fetch_file(&self, folder: &str, rel_path: &str, dest: &Path) -> Result<bool> {
+    pub async fn fetch_file(
+        &self,
+        folder: &str,
+        rel_path: &str,
+        dest: &Path,
+        expected_hash: &str,
+        on_bytes: Option<ByteProgress>,
+    ) -> Result<bool> {
+        if let Some(parent) = dest.parent() {
+            tokio::fs::create_dir_all(parent).await?;
+        }
+        // Staged under a name derived from the content hash, so a transfer cut
+        // short by a reboot or a dropped link resumes instead of restarting,
+        // while a file whose content changed meanwhile gets a fresh staging
+        // file rather than being appended to.
+        let tmp = temp_path_for(dest, expected_hash);
+        let offset = tokio::fs::metadata(&tmp).await.map(|m| m.len()).unwrap_or(0);
+
         let (mut send, mut recv) = self
             .conn
             .open_bi()
             .await
             .map_err(|e| CoreError::Other(anyhow::anyhow!("open_bi failed: {e}")))?;
 
-        let req = serde_json::to_vec(&Request::File {
+        let req = self.envelope(Request::File {
             folder: folder.to_string(),
             path: rel_path.to_string(),
+            offset,
         })?;
         write_frame(&mut send, &req).await?;
         send.finish()
@@ -197,13 +301,18 @@ impl PeerConnection {
             .await
             .map_err(|e| CoreError::Other(anyhow::anyhow!("read size: {e}")))?;
 
-        if let Some(parent) = dest.parent() {
-            tokio::fs::create_dir_all(parent).await?;
-        }
-        let tmp = dest.with_extension("charlytmp");
+        // A peer whose copy shrank below our staged bytes invalidates the
+        // resume point; start the file over.
+        let offset = if offset > size { 0 } else { offset };
         {
-            let mut file = tokio::fs::File::create(&tmp).await?;
-            let mut remaining = size;
+            let mut file = tokio::fs::OpenOptions::new()
+                .create(true)
+                .write(true)
+                .truncate(offset == 0)
+                .append(offset > 0)
+                .open(&tmp)
+                .await?;
+            let mut remaining = size - offset;
             let mut buf = vec![0u8; IO_BUF];
             while remaining > 0 {
                 let want = remaining.min(buf.len() as u64) as usize;
@@ -212,12 +321,51 @@ impl PeerConnection {
                     .map_err(|e| CoreError::Other(anyhow::anyhow!("read body: {e}")))?;
                 file.write_all(&buf[..want]).await?;
                 remaining -= want as u64;
+                if let Some(cb) = &on_bytes {
+                    cb(want as u64);
+                }
             }
             file.flush().await?;
         }
+
+        // Resuming assumes the staged bytes still belong to the file we are
+        // being sent. Hashing before publishing turns a wrong assumption into
+        // a retry on the next pass instead of a silently corrupted file.
+        if !expected_hash.is_empty() {
+            let staged = tmp.clone();
+            let actual = tokio::task::spawn_blocking(move || crate::index::hash_file(&staged))
+                .await
+                .map_err(|e| CoreError::Other(anyhow::anyhow!("hash task failed: {e}")))??;
+            if actual != expected_hash {
+                let _ = tokio::fs::remove_file(&tmp).await;
+                tracing::warn!(%rel_path, "discarded a download whose content did not match");
+                return Ok(false);
+            }
+        }
+
         tokio::fs::rename(&tmp, dest).await?;
         Ok(true)
     }
+}
+
+/// Staging path for an incoming file.
+///
+/// Keyed on the file name plus the expected content hash: that keeps
+/// concurrent downloads in one directory apart (`with_extension` alone would
+/// map `a.txt` and `a.md` onto the same file) while staying stable across
+/// attempts, which is what makes resuming possible. The `.charlytmp` suffix is
+/// what the scanner looks for to ignore partial downloads.
+fn temp_path_for(dest: &Path, expected_hash: &str) -> PathBuf {
+    let name = dest
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| "file".to_string());
+    let tag = if expected_hash.is_empty() {
+        "nohash"
+    } else {
+        &expected_hash[..expected_hash.len().min(16)]
+    };
+    dest.with_file_name(format!("{name}.{tag}.charlytmp"))
 }
 
 /// Accept inbound connections and dispatch each to its own task.
@@ -241,8 +389,9 @@ async fn handle_conn(conn: Connection, handler: Arc<dyn P2pHandler>) {
         match conn.accept_bi().await {
             Ok((send, recv)) => {
                 let handler = handler.clone();
+                let peer = peer.clone();
                 tokio::spawn(async move {
-                    if let Err(e) = serve_request(send, recv, handler).await {
+                    if let Err(e) = serve_request(send, recv, handler, &peer).await {
                         tracing::debug!("request handling ended: {e}");
                     }
                 });
@@ -255,25 +404,45 @@ async fn handle_conn(conn: Connection, handler: Arc<dyn P2pHandler>) {
 /// Handle a single request stream. Generic over the stream types (which iroh
 /// does not expose by a public name) via the tokio async IO traits that the
 /// underlying QUIC streams implement.
-async fn serve_request<S, R>(mut send: S, mut recv: R, handler: Arc<dyn P2pHandler>) -> Result<()>
+async fn serve_request<S, R>(
+    mut send: S,
+    mut recv: R,
+    handler: Arc<dyn P2pHandler>,
+    peer: &str,
+) -> Result<()>
 where
     S: AsyncWriteExt + Unpin,
     R: AsyncReadExt + Unpin,
 {
     let payload = read_frame(&mut recv).await?;
-    let req: Request = serde_json::from_slice(&payload)?;
+    let envelope: Envelope = serde_json::from_slice(&payload)?;
 
-    match req {
+    if !handler.authorize(peer, envelope.auth.as_deref(), &envelope.device_name) {
+        tracing::warn!(%peer, "rejected an unauthorized request");
+        return Err(CoreError::Other(anyhow::anyhow!(
+            "peer {peer} is not authorized"
+        )));
+    }
+
+    match envelope.request {
         Request::Index { folder } => {
             let files = handler.local_index(&folder);
             let body = serde_json::to_vec(&files)?;
             write_frame(&mut send, &body).await?;
         }
+        Request::IndexDigest { folder } => {
+            let digest = crate::index::index_digest(&handler.local_index(&folder));
+            write_frame(&mut send, digest.as_bytes()).await?;
+        }
         Request::Workspace => {
             let body = handler.workspace_manifest_json();
             write_frame(&mut send, &body).await?;
         }
-        Request::File { folder, path } => match handler.resolve_file(&folder, &path) {
+        Request::File {
+            folder,
+            path,
+            offset,
+        } => match handler.resolve_file(&folder, &path) {
             Some(abs) if abs.is_file() => {
                 let mut file = tokio::fs::File::open(&abs).await?;
                 let size = file.metadata().await?.len();
@@ -283,6 +452,10 @@ where
                 send.write_u64(size)
                     .await
                     .map_err(|e| CoreError::Other(anyhow::anyhow!("write size: {e}")))?;
+                if offset > 0 && offset < size {
+                    use tokio::io::AsyncSeekExt;
+                    file.seek(std::io::SeekFrom::Start(offset)).await?;
+                }
                 let mut buf = vec![0u8; IO_BUF];
                 loop {
                     let n = file.read(&mut buf).await?;
@@ -353,6 +526,12 @@ mod tests {
     }
 
     impl P2pHandler for MockHandler {
+        fn authorize(&self, _peer: &str, auth: Option<&str>, _name: &str) -> bool {
+            auth == Some("good-proof")
+        }
+        fn credentials_for(&self, _peer: &str) -> (Option<String>, String) {
+            (Some("good-proof".into()), "mock".into())
+        }
         fn local_index(&self, _folder: &str) -> Vec<IndexedFile> {
             self.files.clone()
         }
@@ -362,6 +541,15 @@ mod tests {
         fn workspace_manifest_json(&self) -> Vec<u8> {
             br#"{"version":1,"folders":[{"id":"abc","label":"Docs"}],"apps":[]}"#.to_vec()
         }
+    }
+
+    /// A request carrying the proof `MockHandler` accepts.
+    fn test_envelope(request: Request) -> serde_json::Result<Vec<u8>> {
+        serde_json::to_vec(&Envelope {
+            auth: Some("good-proof".into()),
+            device_name: "tester".into(),
+            request,
+        })
     }
 
     fn sample_index() -> Vec<IndexedFile> {
@@ -386,9 +574,9 @@ mod tests {
             files: sample_index(),
             file_path: PathBuf::new(),
         });
-        let server = tokio::spawn(serve_request(server_send, server_recv, handler));
+        let server = tokio::spawn(async move { serve_request(server_send, server_recv, handler, "peer").await });
 
-        let req = serde_json::to_vec(&Request::Index {
+        let req = test_envelope(Request::Index {
             folder: "f".into(),
         })
         .unwrap();
@@ -404,6 +592,34 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn request_without_cluster_proof_is_refused() {
+        let (mut client_send, server_recv) = tokio::io::duplex(64 * 1024);
+        let (server_send, mut client_recv) = tokio::io::duplex(64 * 1024);
+
+        let handler = Arc::new(MockHandler {
+            files: sample_index(),
+            file_path: PathBuf::new(),
+        });
+        let server = tokio::spawn(async move {
+            serve_request(server_send, server_recv, handler, "stranger").await
+        });
+
+        let req = serde_json::to_vec(&Envelope {
+            auth: None,
+            device_name: "stranger".into(),
+            request: Request::Index {
+                folder: "f".into(),
+            },
+        })
+        .unwrap();
+        write_frame(&mut client_send, &req).await.unwrap();
+        client_send.shutdown().await.unwrap();
+
+        assert!(server.await.unwrap().is_err());
+        assert!(read_frame(&mut client_recv).await.is_err());
+    }
+
+    #[tokio::test]
     async fn workspace_request_returns_manifest() {
         let (mut client_send, server_recv) = tokio::io::duplex(64 * 1024);
         let (server_send, mut client_recv) = tokio::io::duplex(64 * 1024);
@@ -412,9 +628,9 @@ mod tests {
             files: sample_index(),
             file_path: PathBuf::new(),
         });
-        let server = tokio::spawn(serve_request(server_send, server_recv, handler));
+        let server = tokio::spawn(async move { serve_request(server_send, server_recv, handler, "peer").await });
 
-        let req = serde_json::to_vec(&Request::Workspace).unwrap();
+        let req = test_envelope(Request::Workspace).unwrap();
         write_frame(&mut client_send, &req).await.unwrap();
         client_send.shutdown().await.unwrap();
 
@@ -438,11 +654,12 @@ mod tests {
             files: sample_index(),
             file_path: path,
         });
-        let server = tokio::spawn(serve_request(server_send, server_recv, handler));
+        let server = tokio::spawn(async move { serve_request(server_send, server_recv, handler, "peer").await });
 
-        let req = serde_json::to_vec(&Request::File {
+        let req = test_envelope(Request::File {
             folder: "f".into(),
             path: "a.txt".into(),
+            offset: 0,
         })
         .unwrap();
         write_frame(&mut client_send, &req).await.unwrap();
@@ -468,11 +685,12 @@ mod tests {
             files: sample_index(),
             file_path: PathBuf::new(),
         });
-        let server = tokio::spawn(serve_request(server_send, server_recv, handler));
+        let server = tokio::spawn(async move { serve_request(server_send, server_recv, handler, "peer").await });
 
-        let req = serde_json::to_vec(&Request::File {
+        let req = test_envelope(Request::File {
             folder: "f".into(),
             path: "missing.txt".into(),
+            offset: 0,
         })
         .unwrap();
         write_frame(&mut client_send, &req).await.unwrap();

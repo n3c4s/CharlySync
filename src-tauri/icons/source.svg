@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <rect width="1024" height="1024" fill="#0A0A0A"/>
+
+  <!-- Registration marks -->
+  <g stroke="#F2F2EE" stroke-width="34" stroke-linecap="square" fill="none" opacity="0.95">
+    <path d="M128 266V128h138"/>
+    <path d="M758 128h138v138"/>
+    <path d="M896 758v138H758"/>
+    <path d="M266 896H128V758"/>
+  </g>
+
+  <!-- File with a folded corner -->
+  <g fill="none" stroke="#F2F2EE" stroke-width="44" stroke-linejoin="round">
+    <path d="M330 268h222l142 142v346H330z"/>
+    <path d="M552 268v142h142"/>
+  </g>
+
+  <!-- Operation not supported -->
+  <g stroke="#FF1F8F" stroke-width="58" stroke-linecap="square">
+    <path d="m434 470 156 156"/>
+    <path d="M590 470 434 626"/>
+  </g>
+</svg>

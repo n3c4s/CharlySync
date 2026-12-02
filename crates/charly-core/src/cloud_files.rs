@@ -155,11 +155,11 @@ pub fn mount(
 
     let account = if content_root.is_empty() { "cloud" } else { content_root };
     let display = if content_root.is_empty() {
-        "Blackpixel Cloud".to_string()
+        "SNEAKERNET_ Cloud".to_string()
     } else {
-        format!("Blackpixel — {content_root}")
+        format!("SNEAKERNET_ — {content_root}")
     };
-    let sync_root_id = SyncRootIdBuilder::new("BlackPixelSync")
+    let sync_root_id = SyncRootIdBuilder::new("SneakernetSync")
         .user_security_id(
             SecurityId::current_user().map_err(|e| map_err("security id", e))?,
         )

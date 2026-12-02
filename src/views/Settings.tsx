@@ -46,7 +46,7 @@ function RemoteCard({ remote, onChanged }: { remote: RemoteStatus; onChanged: ()
       confirmLabel: t("settings.shareConfirm"),
     });
     if (!ok) return;
-    const dest = await api.pickSavePath(`${remote.name}.blackpixel`);
+    const dest = await api.pickSavePath(`${remote.name}.unsupported`);
     if (!dest) return;
     setBusy(true);
     try {

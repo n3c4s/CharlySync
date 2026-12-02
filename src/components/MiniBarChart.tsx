@@ -20,7 +20,7 @@ export function MiniBarChart({
               className={`w-full rounded-t-sm transition-all ${
                 entry.conflicts > 0
                   ? "bg-amber-400 dark:bg-amber-500"
-                  : "bg-indigo-400 dark:bg-indigo-500"
+                  : "bg-spray dark:bg-spray/100"
               }`}
               style={{ height: `${heightPct}%` }}
             />

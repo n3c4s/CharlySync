@@ -167,7 +167,7 @@ export function DiskClone() {
   }
 
   const selectClass =
-    "h-8 w-full rounded-md border border-slate-200 bg-white px-2 text-[13px] text-slate-900 outline-none focus:border-indigo-400 dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100";
+    "h-8 w-full rounded-md border border-slate-200 bg-white px-2 text-[13px] text-slate-900 outline-none focus:border-spray dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100";
   const pct =
     progress && progress.bytes_total > 0
       ? Math.min(100, (progress.bytes_done / progress.bytes_total) * 100)
@@ -188,7 +188,7 @@ export function DiskClone() {
       {/* ---- Data-disk clone ---- */}
       <Card className="space-y-4 p-4">
         <div className="flex items-center gap-2">
-          <Copy size={15} className="text-indigo-500" />
+          <Copy size={15} className="text-spray" />
           <p className="text-[13px] font-semibold text-slate-900 dark:text-slate-100">
             {t("clone.dataTitle")}
           </p>
@@ -338,7 +338,7 @@ export function DiskClone() {
                     ? "bg-emerald-500"
                     : progress.phase === "error"
                       ? "bg-amber-500"
-                      : "bg-indigo-500"
+                      : "bg-spray/100"
                 }`}
                 style={{ width: `${progress.phase === "scanning" ? 100 : pct}%` }}
               />
@@ -390,7 +390,7 @@ export function DiskClone() {
       {/* ---- System-disk wizard ---- */}
       <Card className="space-y-4 p-4">
         <div className="flex items-center gap-2">
-          <Cpu size={15} className="text-indigo-500" />
+          <Cpu size={15} className="text-spray" />
           <p className="text-[13px] font-semibold text-slate-900 dark:text-slate-100">
             {t("clone.systemTitle")}
           </p>
@@ -413,7 +413,7 @@ export function DiskClone() {
                   </p>
                 </div>
                 {(d.is_boot || d.is_system) && (
-                  <span className="shrink-0 rounded-full bg-indigo-500/10 px-2 py-0.5 text-[11px] font-medium text-indigo-500">
+                  <span className="shrink-0 rounded-full bg-spray/100/10 px-2 py-0.5 text-[11px] font-medium text-spray">
                     {t("clone.bootDisk")}
                   </span>
                 )}

@@ -37,7 +37,7 @@ export function Dashboard() {
   const hero = progress
     ? {
         icon: <RefreshCw size={30} className="animate-spin" />,
-        bg: "from-indigo-600 via-indigo-600 to-violet-600",
+        bg: "from-spray via-spray to-[#b8126a]",
         title: t("dashboard.heroSyncing"),
         sub: progress.current_file,
       }

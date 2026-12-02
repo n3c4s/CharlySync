@@ -29,6 +29,8 @@ export const api = {
     invoke<DeviceInfo>("set_device_name", { name }),
   createCluster: () => invoke<string>("create_cluster"),
   joinCluster: (code: string) => invoke<DeviceInfo>("join_cluster", { code }),
+  inviteCode: () => invoke<string>("invite_code"),
+  joinInvite: (code: string) => invoke<DeviceInfo>("join_invite", { code }),
 
   // Folders
   folderStatuses: () => invoke<FolderStatus[]>("folder_statuses"),
@@ -170,11 +172,11 @@ export const api = {
     return typeof result === "string" ? [result] : [];
   },
 
-  // Pick a .blackpixel invitation to import.
+  // Pick an .unsupported invitation to import.
   pickInvite: async (): Promise<string | null> => {
     const result = await open({
       multiple: false,
-      filters: [{ name: "Blackpixel", extensions: ["blackpixel"] }],
+      filters: [{ name: "UNSUPPORTED_", extensions: ["unsupported"] }],
     });
     return typeof result === "string" ? result : null;
   },

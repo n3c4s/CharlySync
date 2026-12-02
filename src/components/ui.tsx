@@ -69,7 +69,7 @@ type Variant = "primary" | "ghost" | "danger" | "subtle";
 
 const variants: Record<Variant, string> = {
   primary:
-    "bg-indigo-600 text-white hover:bg-indigo-500 active:bg-indigo-700 shadow-sm",
+    "bg-spray text-white hover:bg-spray/100 active:bg-spray shadow-sm",
   ghost:
     "bg-transparent text-slate-600 hover:bg-slate-100 hover:text-slate-900 border border-slate-200 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-100 dark:border-slate-700",
   danger:
@@ -99,14 +99,14 @@ export function Badge({
   tone = "slate",
 }: {
   children: ReactNode;
-  tone?: "slate" | "green" | "amber" | "rose" | "indigo";
+  tone?: "slate" | "green" | "amber" | "rose" | "spray";
 }) {
   const dots: Record<string, string> = {
     slate: "bg-slate-400 dark:bg-slate-500",
     green: "bg-emerald-500",
     amber: "bg-amber-500",
     rose: "bg-rose-500",
-    indigo: "bg-indigo-500",
+    spray: "bg-spray",
   };
   return (
     <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-2 py-px text-[11px] font-medium text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">
@@ -122,7 +122,7 @@ export function Input({
 }: React.InputHTMLAttributes<HTMLInputElement>) {
   return (
     <input
-      className={`h-8 w-full rounded-md border border-slate-200 bg-white px-2.5 text-[13px] text-slate-900 placeholder-slate-400 outline-none transition-shadow focus:border-indigo-400 focus:ring-2 focus:ring-indigo-500/20 dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100 dark:placeholder-slate-500 ${className}`}
+      className={`h-8 w-full rounded-md border border-slate-200 bg-white px-2.5 text-[13px] text-slate-900 placeholder-slate-400 outline-none transition-shadow focus:border-spray focus:ring-2 focus:ring-spray/20 dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100 dark:placeholder-slate-500 ${className}`}
       {...props}
     />
   );
@@ -186,7 +186,7 @@ export function Toggle({
       aria-label={label}
       aria-pressed={checked}
       className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${
-        checked ? "bg-indigo-500" : "bg-slate-300 dark:bg-slate-700"
+        checked ? "bg-spray/100" : "bg-slate-300 dark:bg-slate-700"
       }`}
     >
       <span

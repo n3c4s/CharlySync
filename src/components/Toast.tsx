@@ -7,7 +7,7 @@ const styles: Record<ToastType, string> = {
   error:
     "border-rose-500/30 bg-rose-50 text-rose-800 dark:bg-rose-500/10 dark:text-rose-200",
   info:
-    "border-indigo-500/30 bg-indigo-50 text-indigo-800 dark:bg-indigo-500/10 dark:text-indigo-200",
+    "border-spray/30 bg-spray/10 text-spray dark:bg-spray/100/10 dark:text-spray",
 };
 
 const icons: Record<ToastType, typeof CheckCircle2> = {

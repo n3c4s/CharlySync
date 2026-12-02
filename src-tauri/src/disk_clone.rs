@@ -580,8 +580,8 @@ fn run_elevated(body: &str, visible: bool) -> Result<String, String> {
         .map(|d| d.as_millis())
         .unwrap_or(0);
     let dir = std::env::temp_dir();
-    let script = dir.join(format!("blackpixel-elevated-{stamp}.ps1"));
-    let log = dir.join(format!("blackpixel-elevated-{stamp}.log"));
+    let script = dir.join(format!("sneakernet-elevated-{stamp}.ps1"));
+    let log = dir.join(format!("sneakernet-elevated-{stamp}.log"));
     let log_str = log.to_string_lossy().replace('\'', "''");
 
     let content = format!(

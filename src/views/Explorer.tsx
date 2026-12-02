@@ -216,7 +216,7 @@ export function Explorer() {
           if (e.key === "Enter") submitRename(name, isDir);
           if (e.key === "Escape") setRenaming(null);
         }}
-        className="min-w-0 flex-1 rounded-md border border-indigo-400 bg-white px-2 py-1 text-sm text-slate-900 outline-none dark:bg-slate-900 dark:text-slate-100"
+        className="min-w-0 flex-1 rounded-md border border-spray bg-white px-2 py-1 text-sm text-slate-900 outline-none dark:bg-slate-900 dark:text-slate-100"
       />
       <button
         onClick={() => submitRename(name, isDir)}
@@ -378,14 +378,14 @@ export function Explorer() {
           <ul className="divide-y divide-slate-100 dark:divide-slate-800">
             {listing?.dirs.map((dir) => (
               <li key={dir} className="group flex items-center gap-3 px-2 py-1 text-sm">
-                <Folder size={17} className="shrink-0 text-indigo-400" />
+                <Folder size={17} className="shrink-0 text-spray" />
                 {renaming?.target === entryPath(path, dir) ? (
                   renameEditor(dir, true)
                 ) : (
                   <>
                     <button
                       onClick={() => enterDir(dir)}
-                      className="min-w-0 flex-1 truncate rounded-md px-1 py-1.5 text-left font-medium text-slate-800 transition-colors hover:text-indigo-600 dark:text-slate-200 dark:hover:text-indigo-300"
+                      className="min-w-0 flex-1 truncate rounded-md px-1 py-1.5 text-left font-medium text-slate-800 transition-colors hover:text-spray dark:text-slate-200 dark:hover:text-spray"
                     >
                       {dir}
                     </button>
@@ -414,7 +414,7 @@ export function Explorer() {
                     <button
                       onClick={() => download(file)}
                       disabled={busy !== null}
-                      className="shrink-0 rounded-md p-1.5 text-slate-400 hover:bg-slate-200/60 hover:text-indigo-600 disabled:opacity-40 dark:hover:bg-slate-700 dark:hover:text-indigo-300"
+                      className="shrink-0 rounded-md p-1.5 text-slate-400 hover:bg-slate-200/60 hover:text-spray disabled:opacity-40 dark:hover:bg-slate-700 dark:hover:text-spray"
                       title={t("explorer.download")}
                     >
                       {busy === file.key ? (
@@ -475,7 +475,7 @@ export function Explorer() {
           <div className="w-full max-w-lg rounded-xl border border-slate-200 bg-white p-5 shadow-2xl dark:border-slate-800 dark:bg-slate-900">
             <div className="mb-3 flex items-center justify-between">
               <h3 className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-slate-100">
-                <History size={16} className="text-indigo-500" />
+                <History size={16} className="text-spray" />
                 {t("explorer.historyTitle", { name: history.name })}
               </h3>
               <button
@@ -511,7 +511,7 @@ export function Explorer() {
                         }
                       }}
                       disabled={busy !== null}
-                      className="shrink-0 rounded-md p-1.5 text-slate-400 hover:bg-slate-200/60 hover:text-indigo-600 disabled:opacity-40 dark:hover:bg-slate-700 dark:hover:text-indigo-300"
+                      className="shrink-0 rounded-md p-1.5 text-slate-400 hover:bg-slate-200/60 hover:text-spray disabled:opacity-40 dark:hover:bg-slate-700 dark:hover:text-spray"
                       title={t("explorer.download")}
                     >
                       <Download size={14} />

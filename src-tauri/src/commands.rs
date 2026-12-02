@@ -17,16 +17,31 @@ fn err_string(e: impl std::fmt::Display) -> String {
 
 /// OS credential store service name for stored secrets (Windows Credential
 /// Manager, macOS Keychain, etc. depending on the platform).
-const KEYRING_SERVICE: &str = "Blackpixel Sync";
+const KEYRING_SERVICE: &str = "SNEAKERNET_";
 
-/// The credential-store entry holding the S3 secret access key for `key_id`.
-pub fn s3_secret_entry(key_id: &str) -> keyring::Result<keyring::Entry> {
-    keyring::Entry::new(KEYRING_SERVICE, &format!("s3:{key_id}"))
+/// Service name used before the rebrand. Secrets saved under it are still
+/// read so an upgraded install does not prompt for every password again;
+/// anything written from now on lands under [`KEYRING_SERVICE`].
+const LEGACY_KEYRING_SERVICE: &str = "Blackpixel Sync";
+
+/// Read a secret, falling back to the pre-rebrand service name.
+fn stored_password(key: &str) -> Option<String> {
+    keyring::Entry::new(KEYRING_SERVICE, key)
+        .and_then(|e| e.get_password())
+        .or_else(|_| {
+            keyring::Entry::new(LEGACY_KEYRING_SERVICE, key).and_then(|e| e.get_password())
+        })
+        .ok()
 }
 
 /// The credential-store entry holding the E2E master passphrase.
 pub fn e2e_entry() -> keyring::Result<keyring::Entry> {
     keyring::Entry::new(KEYRING_SERVICE, "e2e-master")
+}
+
+/// The stored E2E master passphrase, including one saved before the rebrand.
+pub fn stored_e2e_master() -> Option<String> {
+    stored_password("e2e-master")
 }
 
 #[tauri::command]
@@ -53,6 +68,19 @@ pub fn create_cluster(engine: State<'_, Engine>) -> Result<String, String> {
 #[tauri::command]
 pub fn join_cluster(engine: State<'_, Engine>, code: String) -> Result<DeviceInfo, String> {
     engine.join_cluster(&code).map_err(err_string)?;
+    Ok(engine.device_info())
+}
+
+/// One code carrying the cluster secret and this device's node id.
+#[tauri::command]
+pub fn invite_code(engine: State<'_, Engine>) -> Result<String, String> {
+    engine.invite_code().map_err(err_string)
+}
+
+/// Accept an invite: join its cluster and pair with the issuing device.
+#[tauri::command]
+pub fn join_invite(engine: State<'_, Engine>, code: String) -> Result<DeviceInfo, String> {
+    engine.join_invite(&code).map_err(err_string)?;
     Ok(engine.device_info())
 }
 
@@ -194,12 +222,10 @@ pub fn remote_secret_entry(remote_id: &str) -> keyring::Result<keyring::Entry> {
 /// Resolve the stored secret for a connection: the per-remote entry, the
 /// legacy per-access-key entry, or empty for providers that don't need one.
 pub fn stored_secret(remote: &charly_core::RemoteConfig) -> Result<String, String> {
-    if let Ok(secret) = remote_secret_entry(&remote.id).and_then(|e| e.get_password()) {
+    if let Some(secret) = stored_password(&format!("remote:{}", remote.id)) {
         return Ok(secret);
     }
-    if let Ok(secret) =
-        s3_secret_entry(&remote.storage.access_key_id).and_then(|e| e.get_password())
-    {
+    if let Some(secret) = stored_password(&format!("s3:{}", remote.storage.access_key_id)) {
         return Ok(secret);
     }
     if remote.storage.provider == "gcs" || remote.storage.provider == "webdav" {
@@ -217,7 +243,7 @@ pub fn s3_status(engine: State<'_, Engine>) -> bool {
     engine.s3_running()
 }
 
-/// A `.blackpixel` invitation: everything a non-technical user needs to add
+/// An `.unsupported` invitation: everything a non-technical user needs to add
 /// a connection with one import. Carries the secret, so it is shared
 /// privately — ideally a connection scoped (by bucket + prefix) to the one
 /// folder being shared.
@@ -232,7 +258,7 @@ pub struct Invite {
     pub interval_secs: u64,
 }
 
-/// Write a `.blackpixel` invitation for one connection to `dest`.
+/// Write an `.unsupported` invitation for one connection to `dest`.
 #[tauri::command]
 pub fn export_invite(
     engine: State<'_, Engine>,
@@ -246,7 +272,7 @@ pub fn export_invite(
         .ok_or_else(|| "unknown connection".to_string())?;
     let secret = stored_secret(&remote)?;
     let invite = Invite {
-        kind: "blackpixel-connection".into(),
+        kind: "unsupported-connection".into(),
         version: 1,
         name: remote.name,
         storage: remote.storage,
@@ -257,14 +283,14 @@ pub fn export_invite(
     std::fs::write(&dest, body).map_err(err_string)
 }
 
-/// Import a `.blackpixel` invitation: add the connection and bring it online.
+/// Import an `.unsupported` invitation: add the connection and bring it online.
 #[tauri::command]
 pub async fn import_invite(engine: State<'_, Engine>, path: String) -> Result<String, String> {
     let raw = std::fs::read(&path).map_err(err_string)?;
     let invite: Invite = serde_json::from_slice(&raw)
-        .map_err(|_| "That file is not a valid .blackpixel invitation.".to_string())?;
-    if invite.kind != "blackpixel-connection" {
-        return Err("That file is not a Blackpixel connection invitation.".into());
+        .map_err(|_| "That file is not a valid .unsupported invitation.".to_string())?;
+    if invite.kind != "unsupported-connection" {
+        return Err("That file is not an UNSUPPORTED_ connection invitation.".into());
     }
 
     let engine = engine.inner().clone();
@@ -434,7 +460,7 @@ pub async fn s3_delete(
         .map_err(err_string)
 }
 
-/// Create the "Blackpixel Cloud" folder: Windows Explorer placeholders that
+/// Create the "SNEAKERNET_ Cloud" folder: Windows Explorer placeholders that
 /// mirror the whole bucket and download when opened.
 #[tauri::command]
 pub async fn create_cloud_folder(
@@ -524,17 +550,19 @@ pub async fn leave_computer(
 ) -> Result<(), String> {
     let engine = engine.inner().clone();
 
-    // Delete every stored secret for this machine.
+    // Delete every stored secret for this machine, under both the current and
+    // the pre-rebrand service name so nothing is left behind.
+    let mut keys: Vec<String> = vec!["e2e-master".to_string()];
     for remote in engine.remotes() {
-        if let Ok(entry) = remote_secret_entry(&remote.id) {
-            let _ = entry.delete_credential();
-        }
-        if let Ok(entry) = s3_secret_entry(&remote.storage.access_key_id) {
-            let _ = entry.delete_credential();
-        }
+        keys.push(format!("remote:{}", remote.id));
+        keys.push(format!("s3:{}", remote.storage.access_key_id));
     }
-    if let Ok(entry) = e2e_entry() {
-        let _ = entry.delete_credential();
+    for key in &keys {
+        for service in [KEYRING_SERVICE, LEGACY_KEYRING_SERVICE] {
+            if let Ok(entry) = keyring::Entry::new(service, key) {
+                let _ = entry.delete_credential();
+            }
+        }
     }
     engine.set_e2e_master(None);
 
@@ -597,7 +625,7 @@ pub async fn detect_installed_apps() -> Result<Vec<charly_core::WorkspaceApp>, S
             // everything correlated to a winget source. It exits non-zero
             // when some installed programs have no package — the file is
             // still written, so ignore the status.
-            let tmp = std::env::temp_dir().join("blackpixel-winget-export.json");
+            let tmp = std::env::temp_dir().join("sneakernet-winget-export.json");
             let _ = pkg_command(&[
                 "export",
                 "-o",
@@ -841,14 +869,14 @@ pub fn resolve_conflict(
         .map_err(err_string)
 }
 
-/// Whether Blackpixel Sync is registered to launch automatically on sign-in.
+/// Whether SNEAKERNET_ is registered to launch automatically on sign-in.
 #[tauri::command]
 pub fn autostart_enabled(app: tauri::AppHandle) -> Result<bool, String> {
     use tauri_plugin_autostart::ManagerExt;
     app.autolaunch().is_enabled().map_err(err_string)
 }
 
-/// Enable or disable launching Blackpixel Sync automatically on sign-in.
+/// Enable or disable launching SNEAKERNET_ automatically on sign-in.
 #[tauri::command]
 pub fn set_autostart(app: tauri::AppHandle, enabled: bool) -> Result<(), String> {
     use tauri_plugin_autostart::ManagerExt;

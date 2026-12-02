@@ -215,6 +215,21 @@ impl ClusterSecret {
         let hash = blake3::keyed_hash(&self.0, b"charlysync-cluster-topic-v1");
         *hash.as_bytes()
     }
+
+    /// Proof that the holder knows this cluster secret, bound to one ordered
+    /// pair of devices.
+    ///
+    /// The caller sends `proof(me, them)`; the receiver recomputes
+    /// `proof(them, me)` and compares. Binding both ids means a proof captured
+    /// by one device cannot be replayed to another, and only devices that
+    /// already share the secret can produce one.
+    pub fn proof(&self, from_node: &str, to_node: &str) -> String {
+        let hash = blake3::keyed_hash(
+            &self.0,
+            format!("charlysync-auth-v1:{from_node}->{to_node}").as_bytes(),
+        );
+        data_encoding::HEXLOWER.encode(hash.as_bytes())
+    }
 }
 
 impl std::fmt::Debug for ClusterSecret {

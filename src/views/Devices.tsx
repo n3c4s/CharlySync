@@ -67,9 +67,31 @@ export function Devices() {
 
   const joinCluster = async () => {
     if (!joinCode.trim()) return;
-    await api.joinCluster(joinCode.trim());
-    setJoinCode("");
-    await refreshDevice();
+    setError(null);
+    try {
+      // An invite carries "cluster.nodeid"; a bare cluster code does not.
+      if (joinCode.includes(".")) {
+        await api.joinInvite(joinCode.trim());
+        await refreshPeers();
+        toast.success(t("devices.inviteAccepted"));
+      } else {
+        await api.joinCluster(joinCode.trim());
+      }
+      setJoinCode("");
+      await refreshDevice();
+    } catch (e) {
+      setError(String(e));
+      toast.error(String(e));
+    }
+  };
+
+  const [invite, setInvite] = useState("");
+  const showInvite = async () => {
+    try {
+      setInvite(await api.inviteCode());
+    } catch (e) {
+      toast.error(String(e));
+    }
   };
 
   const filtered = peers.filter(
@@ -91,7 +113,7 @@ export function Devices() {
               {t("devices.nodeIdLabel")}
             </p>
             <div className="flex items-center gap-2">
-              <code className="flex-1 truncate rounded-lg bg-slate-100 px-3 py-2 text-xs text-indigo-600 dark:bg-slate-950 dark:text-indigo-200">
+              <code className="flex-1 truncate rounded-lg bg-slate-100 px-3 py-2 text-xs text-spray dark:bg-slate-950 dark:text-spray">
                 {device?.node_id ?? "…"}
               </code>
               {device?.node_id && <CopyButton value={device.node_id} />}
@@ -109,7 +131,32 @@ export function Devices() {
                 </code>
                 {device.cluster_code && <CopyButton value={device.cluster_code} />}
               </div>
-            ) : (
+            ) : null}
+
+            {device?.has_cluster && (
+              <div className="mt-4">
+                <p className="mb-1 text-xs text-slate-500 dark:text-slate-400">
+                  {t("devices.inviteLabel")}
+                </p>
+                {invite ? (
+                  <div className="flex items-center gap-2">
+                    <code className="flex-1 truncate rounded-lg bg-slate-100 px-3 py-2 font-mono text-xs text-spray dark:bg-slate-950">
+                      {invite}
+                    </code>
+                    <CopyButton value={invite} />
+                  </div>
+                ) : (
+                  <Button variant="subtle" onClick={showInvite}>
+                    {t("devices.inviteShow")}
+                  </Button>
+                )}
+                <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-500">
+                  {t("devices.inviteHint")}
+                </p>
+              </div>
+            )}
+
+            {!device?.has_cluster && (
               <div className="flex flex-col gap-2 sm:flex-row">
                 <Button onClick={createCluster}>{t("devices.createCluster")}</Button>
                 <div className="flex flex-1 gap-2">
@@ -178,7 +225,7 @@ export function Devices() {
             filtered.map((p) => (
               <Card key={p.node_id} className="flex items-center justify-between p-3.5">
                 <div className="flex items-center gap-3">
-                  <div className="grid h-9 w-9 place-items-center rounded-lg bg-slate-100 text-indigo-500 dark:bg-slate-800 dark:text-indigo-300">
+                  <div className="grid h-9 w-9 place-items-center rounded-lg bg-slate-100 text-spray dark:bg-slate-800 dark:text-spray">
                     <MonitorSmartphone size={18} />
                   </div>
                   <div>
@@ -187,7 +234,7 @@ export function Devices() {
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
-                  <Badge tone="indigo">P2P</Badge>
+                  <Badge tone="spray">P2P</Badge>
                   <Button variant="danger" onClick={() => removePeer(p.node_id)}>
                     <Trash2 size={14} />
                   </Button>

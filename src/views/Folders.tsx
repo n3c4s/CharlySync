@@ -197,7 +197,7 @@ export function Folders() {
     setMode("cloud");
     try {
       const home = await homeDir();
-      setPath(`${home}\\Blackpixel Cloud`);
+      setPath(`${home}\\SNEAKERNET_ Cloud`);
     } catch {
       // The user can still type/choose a path.
     }
@@ -221,7 +221,7 @@ export function Folders() {
       setAdoptSelected(new Set(list.map((f) => f.id)));
       try {
         const home = await homeDir();
-        setAdoptBase(`${home}\\Blackpixel`);
+        setAdoptBase(`${home}\\SNEAKERNET_`);
       } catch {
         // User picks a path manually.
       }
@@ -331,29 +331,29 @@ export function Folders() {
   return (
     <div
       className={`space-y-4 rounded-xl transition-colors ${
-        dragOver ? "outline-dashed outline-2 outline-indigo-500" : ""
+        dragOver ? "outline-dashed outline-2 outline-spray" : ""
       }`}
     >
       {dragOver && (
-        <div className="rounded-lg border border-dashed border-indigo-400 bg-indigo-50 px-4 py-2 text-center text-sm font-medium text-indigo-600 dark:border-indigo-500/50 dark:bg-indigo-500/10 dark:text-indigo-300">
+        <div className="rounded-lg border border-dashed border-spray bg-spray/10 px-4 py-2 text-center text-sm font-medium text-spray dark:border-spray/50 dark:bg-spray/100/10 dark:text-spray">
           {t("folders.dropHint")}
         </div>
       )}
 
       {s3Online && !folders.some((f) => f.on_demand) && mode !== "cloud" && (
-        <div className="flex items-center justify-between gap-4 rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 px-5 py-4 text-white shadow-md">
+        <div className="flex items-center justify-between gap-4 rounded-xl bg-gradient-to-br from-spray to-[#b8126a] px-5 py-4 text-white shadow-md">
           <div className="flex min-w-0 items-center gap-3">
             <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white/15">
               <Cloud size={20} />
             </div>
             <div className="min-w-0">
-              <p className="text-sm font-semibold">Blackpixel Cloud</p>
+              <p className="text-sm font-semibold">SNEAKERNET_ Cloud</p>
               <p className="truncate text-xs text-white/70">{t("folders.cloudBannerHint")}</p>
             </div>
           </div>
           <Button
             onClick={openCloudMode}
-            className="!bg-white !text-indigo-700 hover:!bg-indigo-50"
+            className="!bg-white !text-spray hover:!bg-spray/10"
           >
             {t("folders.cloudCreate")}
           </Button>
@@ -398,10 +398,10 @@ export function Folders() {
                     else next.delete(f.id);
                     setAdoptSelected(next);
                   }}
-                  className="h-3.5 w-3.5 accent-indigo-500"
+                  className="h-3.5 w-3.5 accent-spray"
                 />
                 {f.label}
-                {f.encrypted && <Lock size={11} className="text-indigo-400" />}
+                {f.encrypted && <Lock size={11} className="text-spray" />}
                 <span className="text-slate-400 dark:text-slate-500">
                   {t("folders.adoptSource", { source: f.source })}
                 </span>
@@ -546,7 +546,7 @@ export function Folders() {
                     <div
                       className={`grid h-9 w-9 place-items-center rounded-lg ${
                         f.on_demand
-                          ? "bg-indigo-500/10 text-indigo-500"
+                          ? "bg-spray/100/10 text-spray"
                           : "bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400"
                       }`}
                     >
@@ -566,7 +566,7 @@ export function Folders() {
                       <p className="truncate text-[13px] font-medium text-slate-900 dark:text-slate-100">
                         {f.label}
                       </p>
-                      {f.encrypted && <Lock size={11} className="shrink-0 text-indigo-400" />}
+                      {f.encrypted && <Lock size={11} className="shrink-0 text-spray" />}
                       {f.dev_mode && (
                         <span className="shrink-0 rounded bg-slate-100 px-1 font-mono text-[10px] text-slate-500 dark:bg-slate-800 dark:text-slate-400">
                           {"</>"}
@@ -672,7 +672,7 @@ export function Folders() {
                           type="checkbox"
                           checked={f.remotes === null}
                           onChange={(e) => setAllRemotes(f.id, e.target.checked)}
-                          className="h-3.5 w-3.5 accent-indigo-500"
+                          className="h-3.5 w-3.5 accent-spray"
                         />
                         {t("folders.allConnections")}
                       </label>
@@ -686,7 +686,7 @@ export function Folders() {
                               type="checkbox"
                               checked={f.remotes?.includes(r.id) ?? false}
                               onChange={() => toggleFolderRemote(f.id, f.remotes, r.id)}
-                              className="h-3.5 w-3.5 accent-indigo-500"
+                              className="h-3.5 w-3.5 accent-spray"
                             />
                             {r.name}
                           </label>
@@ -708,7 +708,7 @@ export function Folders() {
                             type="checkbox"
                             checked={f.dev_mode}
                             onChange={(e) => setFilters(f, { dev_mode: e.target.checked })}
-                            className="h-3.5 w-3.5 accent-indigo-500"
+                            className="h-3.5 w-3.5 accent-spray"
                           />
                           {t("folders.devMode")}
                         </label>
@@ -717,7 +717,7 @@ export function Folders() {
                             type="checkbox"
                             checked={f.disguise_mode}
                             onChange={(e) => setFilters(f, { disguise_mode: e.target.checked })}
-                            className="h-3.5 w-3.5 accent-indigo-500"
+                            className="h-3.5 w-3.5 accent-spray"
                           />
                           {t("folders.disguiseMode")}
                         </label>
@@ -737,7 +737,7 @@ export function Folders() {
                               onChange={(e) =>
                                 setRulesDraft({ ...rulesDraft, backup: e.target.checked })
                               }
-                              className="h-3.5 w-3.5 accent-indigo-500"
+                              className="h-3.5 w-3.5 accent-spray"
                             />
                             {t("folders.backupMode")}
                           </label>
@@ -787,7 +787,7 @@ export function Folders() {
                       ) : (
                         <button
                           onClick={() => openRules(f)}
-                          className="text-[11px] font-medium text-indigo-500 hover:text-indigo-400"
+                          className="text-[11px] font-medium text-spray hover:text-spray"
                         >
                           {t("folders.advancedRules")}
                           {(f.exclude.length > 0 || f.include.length > 0 || f.backup_mode) &&

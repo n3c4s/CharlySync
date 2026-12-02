@@ -49,7 +49,7 @@ export function Conflicts() {
             <select
               value={folderId}
               onChange={(e) => setFolderId(e.target.value)}
-              className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
+              className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 outline-none focus:border-spray dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
             >
               {folders.map((f) => (
                 <option key={f.id} value={f.id}>

@@ -2,7 +2,7 @@ import { create } from "zustand";
 
 export type Theme = "light" | "dark";
 
-const STORAGE_KEY = "blackpixelsync.theme";
+const STORAGE_KEY = "sneakernet.theme";
 
 function detectInitialTheme(): Theme {
   const stored = localStorage.getItem(STORAGE_KEY);

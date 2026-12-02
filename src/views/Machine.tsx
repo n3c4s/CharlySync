@@ -191,12 +191,12 @@ export function Machine() {
                 onClick={() => changeProfile(p.id)}
                 className={`rounded-lg border px-3 py-2.5 text-left transition-colors ${
                   profile === p.id
-                    ? "border-indigo-400 bg-indigo-50 dark:border-indigo-500/60 dark:bg-indigo-500/10"
+                    ? "border-spray bg-spray/10 dark:border-spray/60 dark:bg-spray/100/10"
                     : "border-slate-200 hover:border-slate-300 dark:border-slate-700 dark:hover:border-slate-600"
                 }`}
               >
                 <p className="flex items-center gap-1.5 text-[13px] font-medium text-slate-900 dark:text-slate-100">
-                  <Laptop size={14} className={profile === p.id ? "text-indigo-500" : "text-slate-400"} />
+                  <Laptop size={14} className={profile === p.id ? "text-spray" : "text-slate-400"} />
                   {t(p.key)}
                 </p>
                 <p className="mt-0.5 text-[11px] leading-4 text-slate-500 dark:text-slate-400">

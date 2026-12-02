@@ -542,6 +542,27 @@ fn now_ms() -> i64 {
         .unwrap_or(0)
 }
 
+/// A fingerprint of one folder's index.
+///
+/// Two devices whose digests match hold identical index state, so a sync pass
+/// between them can be skipped without transferring the index at all. Rows are
+/// sorted first so the digest does not depend on database row order.
+pub fn index_digest(files: &[IndexedFile]) -> String {
+    let mut rows: Vec<&IndexedFile> = files.iter().collect();
+    rows.sort_by(|a, b| a.rel_path.cmp(&b.rel_path));
+
+    let mut hasher = blake3::Hasher::new();
+    for f in rows {
+        hasher.update(f.rel_path.as_bytes());
+        hasher.update(&[f.deleted as u8]);
+        hasher.update(f.hash.as_bytes());
+        hasher.update(&f.size.to_le_bytes());
+        hasher.update(f.version.to_json().as_bytes());
+        hasher.update(&[0]); // field separator
+    }
+    hasher.finalize().to_hex().to_string()
+}
+
 /// Resolve a relative index path back to an absolute path under `root`.
 pub fn resolve_path(root: &Path, rel_path: &str) -> PathBuf {
     let mut p = root.to_path_buf();
