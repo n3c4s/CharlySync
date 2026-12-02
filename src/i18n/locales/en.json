@@ -111,6 +111,7 @@
     "adoptConfirm": "Set up",
     "adoptSuccess": "{{count}} folder(s) adopted; downloading contents",
     "adoptNothing": "This computer already has every workspace folder",
+    "adoptSource": "from {{source}}",
     "filtersTitle": "Content filters",
     "devMode": "Developer mode (.gitignore, no node_modules)",
     "disguiseMode": "disguise project (no history, caches, temp, logs)",

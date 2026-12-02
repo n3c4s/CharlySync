@@ -105,6 +105,16 @@ pub struct WorkspaceFolder {
     pub disguise_mode: bool,
 }
 
+/// An adoptable folder together with where it was discovered, so the UI can
+/// tell the user which machine or connection is offering it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DiscoveredFolder {
+    #[serde(flatten)]
+    pub folder: WorkspaceFolder,
+    /// Peer device name or storage connection name.
+    pub source: String,
+}
+
 /// The workspace manifest stored as `<prefix>/workspace.json`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WorkspaceManifest {
@@ -1211,19 +1221,81 @@ impl Engine {
         Ok(Some(serde_json::from_slice(&body)?))
     }
 
-    /// Read a connection's workspace manifest (folders not yet configured on
-    /// this device can then be adopted).
-    pub async fn fetch_workspace(&self, remote: Option<&str>) -> Result<Vec<WorkspaceFolder>> {
-        let Some(manifest) = self.fetch_manifest(remote).await? else {
-            return Ok(Vec::new());
+    /// Read one peer's workspace manifest over P2P.
+    async fn fetch_peer_manifest(&self, node_id: &str) -> Result<Option<WorkspaceManifest>> {
+        let conn = self.connect_peer(node_id).await?;
+        let body = conn.fetch_workspace().await?;
+        if body.is_empty() {
+            return Ok(None);
+        }
+        Ok(Some(serde_json::from_slice(&body)?))
+    }
+
+    /// Every workspace manifest this device can currently see, labelled by
+    /// origin: one per online storage connection plus one per reachable peer.
+    /// A source that is offline, or a peer still running a build without the
+    /// workspace request, is skipped rather than failing the whole discovery.
+    async fn discover_manifests(&self) -> Vec<(String, WorkspaceManifest)> {
+        let mut found = Vec::new();
+
+        for remote in self.remotes() {
+            match self.fetch_manifest(Some(&remote.id)).await {
+                Ok(Some(manifest)) => found.push((remote.name.clone(), manifest)),
+                Ok(None) => {}
+                Err(e) => tracing::debug!("workspace from {} unavailable: {e}", remote.name),
+            }
+        }
+
+        for peer in self.peers() {
+            match self.fetch_peer_manifest(&peer.node_id).await {
+                Ok(Some(manifest)) => found.push((peer.label.clone(), manifest)),
+                Ok(None) => {}
+                Err(e) => tracing::debug!("workspace from {} unavailable: {e}", peer.label),
+            }
+        }
+
+        found
+    }
+
+    /// Manifests to adopt from: one named connection, or everything reachable.
+    async fn adoption_sources(&self, remote: Option<&str>) -> Result<Vec<(String, WorkspaceManifest)>> {
+        let Some(id) = remote else {
+            return Ok(self.discover_manifests().await);
         };
+        let name = self
+            .remotes()
+            .into_iter()
+            .find(|r| r.id == id)
+            .map(|r| r.name)
+            .unwrap_or_else(|| id.to_string());
+        Ok(self
+            .fetch_manifest(Some(id))
+            .await?
+            .map(|manifest| vec![(name, manifest)])
+            .unwrap_or_default())
+    }
+
+    /// Folders published by peers and connections that this device has not
+    /// configured yet, deduplicated by id (the first source offering a folder
+    /// wins, since the contents converge anyway).
+    pub async fn fetch_workspace(&self, remote: Option<&str>) -> Result<Vec<DiscoveredFolder>> {
         let local: std::collections::HashSet<String> =
             self.folders().into_iter().map(|f| f.id).collect();
-        Ok(manifest
-            .folders
-            .into_iter()
-            .filter(|f| !local.contains(&f.id))
-            .collect())
+        let mut seen = std::collections::HashSet::new();
+        let mut out = Vec::new();
+
+        for (source, manifest) in self.adoption_sources(remote).await? {
+            for folder in manifest.folders {
+                if local.contains(&folder.id) || !seen.insert(folder.id.clone()) {
+                    continue;
+                }
+                out.push(DiscoveredFolder {
+                    folder,
+                    source: source.clone(),
+                });
+            }
+        }
+        Ok(out)
     }
 
     /// Adopt workspace folders on this device: each selected folder is
@@ -1236,24 +1308,33 @@ impl Engine {
         base_path: std::path::PathBuf,
         folder_ids: Vec<String>,
     ) -> Result<u32> {
-        let manifest = self.fetch_manifest(remote).await?.unwrap_or(WorkspaceManifest {
-            version: 1,
-            folders: Vec::new(),
-            apps: Vec::new(),
-        });
+        let sources = self.adoption_sources(remote).await?;
         let local_ids: std::collections::HashSet<String> =
             self.folders().into_iter().map(|f| f.id).collect();
-        let selected: Vec<WorkspaceFolder> = manifest
-            .folders
-            .iter()
-            .filter(|f| folder_ids.contains(&f.id) && !local_ids.contains(&f.id))
-            .cloned()
-            .collect();
+
+        let mut selected: Vec<WorkspaceFolder> = Vec::new();
+        let mut apps: Vec<crate::config::WorkspaceApp> = Vec::new();
+        for (_, manifest) in sources {
+            for f in manifest.folders {
+                if !folder_ids.contains(&f.id)
+                    || local_ids.contains(&f.id)
+                    || selected.iter().any(|s| s.id == f.id)
+                {
+                    continue;
+                }
+                selected.push(f);
+            }
+            for app in manifest.apps {
+                if !apps.iter().any(|a| a.name == app.name) {
+                    apps.push(app);
+                }
+            }
+        }
 
         // Adopting a workspace also brings its app list (merged by name).
         {
             let mut state = self.state_mut();
-            for app in &manifest.apps {
+            for app in &apps {
                 if !state.config.apps.iter().any(|a| a.name == app.name) {
                     state.config.apps.push(app.clone());
                 }
@@ -2330,6 +2411,10 @@ impl P2pHandler for Engine {
     fn resolve_file(&self, folder: &str, rel_path: &str) -> Option<PathBuf> {
         let root = self.folder_path(folder).ok()?;
         Some(resolve_path(&root, rel_path))
+    }
+
+    fn workspace_manifest_json(&self) -> Vec<u8> {
+        serde_json::to_vec(&self.workspace_manifest()).unwrap_or_default()
     }
 }
 

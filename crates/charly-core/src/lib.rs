@@ -27,8 +27,8 @@ pub use config::{
     AppConfig, AppPaths, FolderConfig, PeerConfig, RemoteConfig, S3Config, WorkspaceApp,
 };
 pub use engine::{
-    ConflictEntry, DeviceInfo, Engine, EngineEvent, FolderStatus, RemoteStatus, SyncStats,
-    WorkspaceFolder,
+    ConflictEntry, DeviceInfo, DiscoveredFolder, Engine, EngineEvent, FolderStatus, RemoteStatus,
+    SyncStats, WorkspaceFolder,
 };
 pub use sync_engine::{decide, SyncDecision};
 pub use error::{CoreError, Result};

@@ -6,6 +6,7 @@ import type {
   CloneProgress,
   ConflictEntry,
   DeviceInfo,
+  DiscoveredFolder,
   DriveInfo,
   EngineEvent,
   PhysicalDisk,
@@ -17,7 +18,6 @@ import type {
   S3File,
   S3Listing,
   WorkspaceApp,
-  WorkspaceFolder,
 } from "./types";
 
 export const api = {
@@ -61,7 +61,7 @@ export const api = {
   setWorkspaceApps: (apps: WorkspaceApp[]) =>
     invoke<void>("set_workspace_apps", { apps }),
   fetchWorkspace: (remote: string | null) =>
-    invoke<WorkspaceFolder[]>("fetch_workspace", { remote }),
+    invoke<DiscoveredFolder[]>("fetch_workspace", { remote }),
   adoptWorkspace: (remote: string | null, basePath: string, folderIds: string[]) =>
     invoke<number>("adopt_workspace", { remote, basePath, folderIds }),
   scanFolder: (id: string) => invoke("scan_folder", { id }),

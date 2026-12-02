@@ -20,11 +20,14 @@ import { Button, Card, EmptyState, Input, SearchInput } from "../components/ui";
 import { formatBytes, relativeTime } from "../lib/format";
 import { toast } from "../lib/toast";
 import { confirmAction } from "../lib/confirm";
-import type { WorkspaceFolder } from "../lib/types";
+import type { DiscoveredFolder } from "../lib/types";
 
 export function Folders() {
   const { t } = useTranslation();
-  const { folders, refreshFolders, s3Online, remotes } = useStore();
+  const { folders, refreshFolders, s3Online, remotes, p2pOnline, peers } = useStore();
+  // Folders can be adopted from a storage connection or straight from a
+  // paired device, so the button follows whichever transport is available.
+  const canAdopt = s3Online || (p2pOnline && peers.length > 0);
   const [mode, setMode] = useState<null | "new" | "link" | "cloud">(null);
   const [routing, setRouting] = useState<string | null>(null);
 
@@ -201,7 +204,7 @@ export function Folders() {
   };
 
   // ---- Workspace adoption ("set up this computer") -------------------------
-  const [adoptList, setAdoptList] = useState<WorkspaceFolder[] | null>(null);
+  const [adoptList, setAdoptList] = useState<DiscoveredFolder[] | null>(null);
   const [adoptSelected, setAdoptSelected] = useState<Set<string>>(new Set());
   const [adoptBase, setAdoptBase] = useState("");
   const [adoptBusy, setAdoptBusy] = useState(false);
@@ -399,6 +402,9 @@ export function Folders() {
                 />
                 {f.label}
                 {f.encrypted && <Lock size={11} className="text-indigo-400" />}
+                <span className="text-slate-400 dark:text-slate-500">
+                  {t("folders.adoptSource", { source: f.source })}
+                </span>
               </label>
             ))}
           </div>
@@ -498,7 +504,7 @@ export function Folders() {
                 className="!h-7 w-52 !text-xs"
               />
             )}
-            {s3Online && (
+            {canAdopt && (
               <Button
                 variant="ghost"
                 onClick={openAdopt}

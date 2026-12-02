@@ -40,6 +40,9 @@ enum Request {
     Index { folder: String },
     /// Ask for the content of a single file.
     File { folder: String, path: String },
+    /// Ask which folders the peer publishes, so a device can adopt them
+    /// without being told their ids by hand.
+    Workspace,
 }
 
 /// Server-side hook the transport calls to answer peer requests. Implemented by
@@ -50,6 +53,9 @@ pub trait P2pHandler: Send + Sync + 'static {
     /// Resolve a folder-relative path to an absolute on-disk path, if the
     /// folder is configured here.
     fn resolve_file(&self, folder: &str, rel_path: &str) -> Option<PathBuf>;
+    /// This device's workspace manifest, JSON-encoded. Kept opaque so the
+    /// transport stays independent of the engine's manifest type.
+    fn workspace_manifest_json(&self) -> Vec<u8>;
 }
 
 /// A running P2P node: an iroh endpoint plus a background accept loop.
@@ -141,6 +147,24 @@ impl PeerConnection {
         let payload = read_frame(&mut recv).await?;
         let files: Vec<IndexedFile> = serde_json::from_slice(&payload)?;
         Ok(files)
+    }
+
+    /// Fetch a peer's workspace manifest as raw JSON. Peers running a protocol
+    /// version that predates this request simply fail the stream, which the
+    /// caller treats as "offers nothing".
+    pub async fn fetch_workspace(&self) -> Result<Vec<u8>> {
+        let (mut send, mut recv) = self
+            .conn
+            .open_bi()
+            .await
+            .map_err(|e| CoreError::Other(anyhow::anyhow!("open_bi failed: {e}")))?;
+
+        let req = serde_json::to_vec(&Request::Workspace)?;
+        write_frame(&mut send, &req).await?;
+        send.finish()
+            .map_err(|e| CoreError::Other(anyhow::anyhow!("finish failed: {e}")))?;
+
+        read_frame(&mut recv).await
     }
 
     /// Download a single file from the peer into `dest`. Returns `false` if the
@@ -245,6 +269,10 @@ where
             let body = serde_json::to_vec(&files)?;
             write_frame(&mut send, &body).await?;
         }
+        Request::Workspace => {
+            let body = handler.workspace_manifest_json();
+            write_frame(&mut send, &body).await?;
+        }
         Request::File { folder, path } => match handler.resolve_file(&folder, &path) {
             Some(abs) if abs.is_file() => {
                 let mut file = tokio::fs::File::open(&abs).await?;
@@ -331,6 +359,9 @@ mod tests {
         fn resolve_file(&self, _folder: &str, rel_path: &str) -> Option<PathBuf> {
             (rel_path == "a.txt").then(|| self.file_path.clone())
         }
+        fn workspace_manifest_json(&self) -> Vec<u8> {
+            br#"{"version":1,"folders":[{"id":"abc","label":"Docs"}],"apps":[]}"#.to_vec()
+        }
     }
 
     fn sample_index() -> Vec<IndexedFile> {
@@ -368,6 +399,28 @@ mod tests {
         let files: Vec<IndexedFile> = serde_json::from_slice(&payload).unwrap();
         assert_eq!(files.len(), 1);
         assert_eq!(files[0].rel_path, "a.txt");
+
+        server.await.unwrap().unwrap();
+    }
+
+    #[tokio::test]
+    async fn workspace_request_returns_manifest() {
+        let (mut client_send, server_recv) = tokio::io::duplex(64 * 1024);
+        let (server_send, mut client_recv) = tokio::io::duplex(64 * 1024);
+
+        let handler = Arc::new(MockHandler {
+            files: sample_index(),
+            file_path: PathBuf::new(),
+        });
+        let server = tokio::spawn(serve_request(server_send, server_recv, handler));
+
+        let req = serde_json::to_vec(&Request::Workspace).unwrap();
+        write_frame(&mut client_send, &req).await.unwrap();
+        client_send.shutdown().await.unwrap();
+
+        let payload = read_frame(&mut client_recv).await.unwrap();
+        let manifest: serde_json::Value = serde_json::from_slice(&payload).unwrap();
+        assert_eq!(manifest["folders"][0]["id"], "abc");
 
         server.await.unwrap().unwrap();
     }

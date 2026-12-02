@@ -111,6 +111,7 @@
     "adoptConfirm": "Configurar",
     "adoptSuccess": "{{count}} carpeta(s) adoptada(s); descargando contenido",
     "adoptNothing": "Este equipo ya tiene todas las carpetas del workspace",
+    "adoptSource": "desde {{source}}",
     "filtersTitle": "Filtros de contenido",
     "devMode": "Modo desarrollador (.gitignore, sin node_modules)",
     "disguiseMode": "Proyecto disguise (sin history, cachés, temp, logs)",

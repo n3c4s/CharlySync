@@ -78,6 +78,11 @@ export interface WorkspaceFolder {
   disguise_mode: boolean;
 }
 
+// An adoptable folder plus the peer or connection offering it.
+export interface DiscoveredFolder extends WorkspaceFolder {
+  source: string;
+}
+
 // One application declared in the workspace (winget/brew installable).
 export interface WorkspaceApp {
   name: string;

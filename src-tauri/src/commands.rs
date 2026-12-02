@@ -474,13 +474,13 @@ pub async fn free_space(engine: State<'_, Engine>, id: String) -> Result<u64, St
     }
 }
 
-/// Workspace folders published to a connection that this device has not
-/// configured yet (adoptable).
+/// Workspace folders published by peers and storage connections that this
+/// device has not configured yet (adoptable).
 #[tauri::command]
 pub async fn fetch_workspace(
     engine: State<'_, Engine>,
     remote: Option<String>,
-) -> Result<Vec<charly_core::WorkspaceFolder>, String> {
+) -> Result<Vec<charly_core::DiscoveredFolder>, String> {
     let engine = engine.inner().clone();
     engine
         .fetch_workspace(remote.as_deref())
