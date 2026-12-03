@@ -232,6 +232,36 @@ impl ClusterSecret {
     }
 }
 
+/// Prefix marking an auth string as a guest proof rather than a cluster one,
+/// so the receiver knows which secret to check it against.
+pub const GUEST_PROOF_PREFIX: &str = "g:";
+
+/// Mint a random token for a guest invitation, shaped like a cluster code so
+/// it reads and types the same way.
+pub fn generate_guest_token() -> String {
+    let mut bytes = [0u8; 32];
+    OsRng.fill_bytes(&mut bytes);
+    encoder().encode(&bytes)
+}
+
+/// Proof that the holder knows a guest `token`, bound to one ordered pair of
+/// devices exactly like [`ClusterSecret::proof`].
+///
+/// The token is hashed into the key rather than decoded, so a hand-typed or
+/// mangled token still produces a well-formed (just wrong) proof instead of
+/// an error.
+pub fn guest_proof(token: &str, from_node: &str, to_node: &str) -> String {
+    let key = blake3::hash(token.trim().as_bytes());
+    let hash = blake3::keyed_hash(
+        key.as_bytes(),
+        format!("sneakernet-guest-v1:{from_node}->{to_node}").as_bytes(),
+    );
+    format!(
+        "{GUEST_PROOF_PREFIX}{}",
+        data_encoding::HEXLOWER.encode(hash.as_bytes())
+    )
+}
+
 impl std::fmt::Debug for ClusterSecret {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         // Never print the raw secret; show the derived topic id instead.

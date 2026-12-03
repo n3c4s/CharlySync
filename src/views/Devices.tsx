@@ -13,6 +13,7 @@ import {
   SearchInput,
   SectionTitle,
 } from "../components/ui";
+import { GuestAccess } from "../components/GuestAccess";
 import { shortId } from "../lib/format";
 import { toast } from "../lib/toast";
 import { confirmAction } from "../lib/confirm";
@@ -69,6 +70,14 @@ export function Devices() {
     if (!joinCode.trim()) return;
     setError(null);
     try {
+      // A guest code opens a few folders and joins nothing, so it is redeemed
+      // here rather than treated as membership.
+      if (joinCode.trim().startsWith("guest.")) {
+        await api.joinGuestInvite(joinCode.trim());
+        setJoinCode("");
+        toast.success(t("guests.redeemSuccess"));
+        return;
+      }
       // An invite carries "cluster.nodeid"; a bare cluster code does not.
       if (joinCode.includes(".")) {
         await api.joinInvite(joinCode.trim());
@@ -244,6 +253,8 @@ export function Devices() {
           )}
         </div>
       </div>
+
+      <GuestAccess />
     </div>
   );
 }

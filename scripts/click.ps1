@@ -1,9 +1,11 @@
 # Clicks one point in the SNEAKERNET_ window (fractions of the client area)
 # and screenshots the result.
 # Usage: powershell -File scripts/click.ps1 -Fx 0.18 -Fy 0.92 -Out shot.png
-param([double]$Fx, [double]$Fy, [string]$Out = "$env:TEMP\sn-click.png", [int]$WaitMs = 1200)
+param([double]$Fx, [double]$Fy, [string]$Out = "$env:TEMP\sn-click.png", [int]$WaitMs = 1200,
+      [string]$Type = "")
 
 Add-Type -AssemblyName System.Drawing
+Add-Type -AssemblyName System.Windows.Forms
 Add-Type @"
 using System;
 using System.Runtime.InteropServices;
@@ -35,6 +37,10 @@ $h = $rect.B - $rect.T
 Start-Sleep -Milliseconds 150
 [Clk]::mouse_event(0x0002, 0, 0, 0, [IntPtr]::Zero)
 [Clk]::mouse_event(0x0004, 0, 0, 0, [IntPtr]::Zero)
+if ($Type) {
+  Start-Sleep -Milliseconds 250
+  [System.Windows.Forms.SendKeys]::SendWait($Type)
+}
 Start-Sleep -Milliseconds $WaitMs
 
 $bmp = New-Object System.Drawing.Bitmap $w, $h

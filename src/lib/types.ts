@@ -44,6 +44,22 @@ export interface PeerConfig {
   label: string;
 }
 
+/// Someone we let into a few folders, as opposed to a device of our own.
+export interface GuestConfig {
+  token: string;
+  label: string;
+  folders: string[];
+  node_id: string | null;
+  writable: boolean;
+}
+
+/// Someone who let us into a few of theirs.
+export interface HostConfig {
+  node_id: string;
+  label: string;
+  token: string;
+}
+
 export type StorageProvider = "s3" | "gcs" | "azure" | "webdav";
 
 export interface S3Config {

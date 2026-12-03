@@ -24,7 +24,8 @@ pub mod versioning;
 pub mod watcher;
 
 pub use config::{
-    AppConfig, AppPaths, FolderConfig, PeerConfig, RemoteConfig, S3Config, WorkspaceApp,
+    AppConfig, AppPaths, FolderConfig, GuestConfig, HostConfig, PeerConfig, RemoteConfig, S3Config,
+    WorkspaceApp,
 };
 pub use engine::{
     ConflictEntry, DeviceInfo, DiscoveredFolder, Engine, EngineEvent, FolderStatus, RemoteStatus,

@@ -431,7 +431,7 @@ fn clone_worker(app: &AppHandle, state: &CloneState, src: &Path, dst: &Path, ver
             });
         }
         scanned += 1;
-        if scanned % 2000 == 0 {
+        if scanned.is_multiple_of(2000) {
             emit_progress(app, state);
         }
     }
@@ -488,10 +488,7 @@ fn clone_worker(app: &AppHandle, state: &CloneState, src: &Path, dst: &Path, ver
                                 state.update(|p| p.verify_failed += 1);
                                 push_error(
                                     state,
-                                    format!(
-                                        "verificación fallida: {}",
-                                        display_path(&item.src)
-                                    ),
+                                    format!("verificación fallida: {}", display_path(&item.src)),
                                 );
                             }
                             (Err(e), _) | (_, Err(e)) => {
@@ -605,7 +602,9 @@ fn run_elevated(body: &str, visible: bool) -> Result<String, String> {
 
     match status.code() {
         Some(0) => Ok(output),
-        Some(125) => Err("Permiso de administrador denegado. / Administrator permission denied.".into()),
+        Some(125) => {
+            Err("Permiso de administrador denegado. / Administrator permission denied.".into())
+        }
         code => {
             let tail: String = output
                 .lines()

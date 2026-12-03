@@ -82,21 +82,27 @@ enum Request {
 /// Server-side hook the transport calls to answer peer requests. Implemented by
 /// the engine.
 pub trait P2pHandler: Send + Sync + 'static {
-    /// Decide whether `peer` may read this device's folders, given the cluster
-    /// proof it presented. Implementations may also use this to auto-pair a
-    /// device that proved it shares the cluster secret.
+    /// Decide whether `peer` may talk to this device at all, given the proof
+    /// it presented. Implementations may also use this to auto-pair a device
+    /// that proved it shares the cluster secret.
+    ///
+    /// Answering `true` is not blanket access: every method below is still
+    /// asked about the specific `peer`, because a guest is admitted for only
+    /// a named subset of folders.
     fn authorize(&self, peer: &str, auth: Option<&str>, device_name: &str) -> bool;
-    /// Credentials to attach to outgoing requests to `peer`: the cluster proof
-    /// and this device's display name.
+    /// Credentials to attach to outgoing requests to `peer`: a proof of
+    /// membership and this device's display name.
     fn credentials_for(&self, peer: &str) -> (Option<String>, String);
-    /// Full index (including tombstones) for a folder this device hosts.
-    fn local_index(&self, folder: &str) -> Vec<IndexedFile>;
+    /// Full index (including tombstones) for a folder, or empty when `peer`
+    /// has not been granted that folder.
+    fn local_index(&self, peer: &str, folder: &str) -> Vec<IndexedFile>;
     /// Resolve a folder-relative path to an absolute on-disk path, if the
-    /// folder is configured here.
-    fn resolve_file(&self, folder: &str, rel_path: &str) -> Option<PathBuf>;
-    /// This device's workspace manifest, JSON-encoded. Kept opaque so the
-    /// transport stays independent of the engine's manifest type.
-    fn workspace_manifest_json(&self) -> Vec<u8>;
+    /// folder is configured here and `peer` is allowed to read it.
+    fn resolve_file(&self, peer: &str, folder: &str, rel_path: &str) -> Option<PathBuf>;
+    /// This device's workspace manifest as `peer` is allowed to see it,
+    /// JSON-encoded. Kept opaque so the transport stays independent of the
+    /// engine's manifest type.
+    fn workspace_manifest_json(&self, peer: &str) -> Vec<u8>;
 }
 
 /// A running P2P node: an iroh endpoint plus a background accept loop.
@@ -429,23 +435,23 @@ where
 
     match envelope.request {
         Request::Index { folder } => {
-            let files = handler.local_index(&folder);
+            let files = handler.local_index(peer, &folder);
             let body = serde_json::to_vec(&files)?;
             write_frame(&mut send, &body).await?;
         }
         Request::IndexDigest { folder } => {
-            let digest = crate::index::index_digest(&handler.local_index(&folder));
+            let digest = crate::index::index_digest(&handler.local_index(peer, &folder));
             write_frame(&mut send, digest.as_bytes()).await?;
         }
         Request::Workspace => {
-            let body = handler.workspace_manifest_json();
+            let body = handler.workspace_manifest_json(peer);
             write_frame(&mut send, &body).await?;
         }
         Request::File {
             folder,
             path,
             offset,
-        } => match handler.resolve_file(&folder, &path) {
+        } => match handler.resolve_file(peer, &folder, &path) {
             Some(abs) if abs.is_file() => {
                 let mut file = tokio::fs::File::open(&abs).await?;
                 let size = file.metadata().await?.len();
@@ -526,6 +532,23 @@ mod tests {
     struct MockHandler {
         files: Vec<IndexedFile>,
         file_path: PathBuf,
+        /// Folder the caller is allowed to read. `None` means everything,
+        /// standing in for one of the user's own machines.
+        allowed_folder: Option<String>,
+    }
+
+    impl MockHandler {
+        fn new(files: Vec<IndexedFile>, file_path: PathBuf) -> Self {
+            Self {
+                files,
+                file_path,
+                allowed_folder: None,
+            }
+        }
+
+        fn may_read(&self, folder: &str) -> bool {
+            self.allowed_folder.as_deref().is_none_or(|a| a == folder)
+        }
     }
 
     impl P2pHandler for MockHandler {
@@ -535,13 +558,16 @@ mod tests {
         fn credentials_for(&self, _peer: &str) -> (Option<String>, String) {
             (Some("good-proof".into()), "mock".into())
         }
-        fn local_index(&self, _folder: &str) -> Vec<IndexedFile> {
+        fn local_index(&self, _peer: &str, folder: &str) -> Vec<IndexedFile> {
+            if !self.may_read(folder) {
+                return Vec::new();
+            }
             self.files.clone()
         }
-        fn resolve_file(&self, _folder: &str, rel_path: &str) -> Option<PathBuf> {
-            (rel_path == "a.txt").then(|| self.file_path.clone())
+        fn resolve_file(&self, _peer: &str, folder: &str, rel_path: &str) -> Option<PathBuf> {
+            (self.may_read(folder) && rel_path == "a.txt").then(|| self.file_path.clone())
         }
-        fn workspace_manifest_json(&self) -> Vec<u8> {
+        fn workspace_manifest_json(&self, _peer: &str) -> Vec<u8> {
             br#"{"version":1,"folders":[{"id":"abc","label":"Docs"}],"apps":[]}"#.to_vec()
         }
     }
@@ -573,10 +599,7 @@ mod tests {
         let (mut client_send, server_recv) = tokio::io::duplex(64 * 1024);
         let (server_send, mut client_recv) = tokio::io::duplex(64 * 1024);
 
-        let handler = Arc::new(MockHandler {
-            files: sample_index(),
-            file_path: PathBuf::new(),
-        });
+        let handler = Arc::new(MockHandler::new(sample_index(), PathBuf::new()));
         let server =
             tokio::spawn(
                 async move { serve_request(server_send, server_recv, handler, "peer").await },
@@ -599,10 +622,7 @@ mod tests {
         let (mut client_send, server_recv) = tokio::io::duplex(64 * 1024);
         let (server_send, mut client_recv) = tokio::io::duplex(64 * 1024);
 
-        let handler = Arc::new(MockHandler {
-            files: sample_index(),
-            file_path: PathBuf::new(),
-        });
+        let handler = Arc::new(MockHandler::new(sample_index(), PathBuf::new()));
         let server = tokio::spawn(async move {
             serve_request(server_send, server_recv, handler, "stranger").await
         });
@@ -625,10 +645,7 @@ mod tests {
         let (mut client_send, server_recv) = tokio::io::duplex(64 * 1024);
         let (server_send, mut client_recv) = tokio::io::duplex(64 * 1024);
 
-        let handler = Arc::new(MockHandler {
-            files: sample_index(),
-            file_path: PathBuf::new(),
-        });
+        let handler = Arc::new(MockHandler::new(sample_index(), PathBuf::new()));
         let server =
             tokio::spawn(
                 async move { serve_request(server_send, server_recv, handler, "peer").await },
@@ -645,6 +662,85 @@ mod tests {
         server.await.unwrap().unwrap();
     }
 
+    /// Being let in is not the same as being let in everywhere: a guest asking
+    /// for a folder outside their grant gets an empty index and no file, even
+    /// though their proof is valid.
+    #[tokio::test]
+    async fn guest_cannot_read_a_folder_outside_its_grant() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.txt");
+        std::fs::write(&path, b"hello").unwrap();
+
+        for (request, expect_empty_index) in [
+            (
+                Request::Index {
+                    folder: "private".into(),
+                },
+                true,
+            ),
+            (
+                Request::File {
+                    folder: "private".into(),
+                    path: "a.txt".into(),
+                    offset: 0,
+                },
+                false,
+            ),
+        ] {
+            let (mut client_send, server_recv) = tokio::io::duplex(64 * 1024);
+            let (server_send, mut client_recv) = tokio::io::duplex(64 * 1024);
+
+            let mut handler = MockHandler::new(sample_index(), path.clone());
+            handler.allowed_folder = Some("shared".into());
+            let handler = Arc::new(handler);
+            let server = tokio::spawn(async move {
+                serve_request(server_send, server_recv, handler, "guest").await
+            });
+
+            let req = test_envelope(request).unwrap();
+            write_frame(&mut client_send, &req).await.unwrap();
+            client_send.shutdown().await.unwrap();
+
+            if expect_empty_index {
+                let payload = read_frame(&mut client_recv).await.unwrap();
+                let files: Vec<IndexedFile> = serde_json::from_slice(&payload).unwrap();
+                assert!(files.is_empty(), "guest saw a folder it was not granted");
+            } else {
+                // 0 is the "no such file" flag the client turns into Ok(false).
+                assert_eq!(client_recv.read_u8().await.unwrap(), 0);
+            }
+            server.await.unwrap().unwrap();
+        }
+    }
+
+    /// The same guest reading what it *was* granted still works.
+    #[tokio::test]
+    async fn guest_can_read_the_folder_it_was_granted() {
+        let (mut client_send, server_recv) = tokio::io::duplex(64 * 1024);
+        let (server_send, mut client_recv) = tokio::io::duplex(64 * 1024);
+
+        let mut handler = MockHandler::new(sample_index(), PathBuf::new());
+        handler.allowed_folder = Some("shared".into());
+        let handler = Arc::new(handler);
+        let server =
+            tokio::spawn(
+                async move { serve_request(server_send, server_recv, handler, "guest").await },
+            );
+
+        let req = test_envelope(Request::Index {
+            folder: "shared".into(),
+        })
+        .unwrap();
+        write_frame(&mut client_send, &req).await.unwrap();
+        client_send.shutdown().await.unwrap();
+
+        let payload = read_frame(&mut client_recv).await.unwrap();
+        let files: Vec<IndexedFile> = serde_json::from_slice(&payload).unwrap();
+        assert_eq!(files.len(), 1);
+
+        server.await.unwrap().unwrap();
+    }
+
     #[tokio::test]
     async fn file_request_streams_bytes() {
         let dir = tempfile::tempdir().unwrap();
@@ -654,10 +750,7 @@ mod tests {
         let (mut client_send, server_recv) = tokio::io::duplex(64 * 1024);
         let (server_send, mut client_recv) = tokio::io::duplex(64 * 1024);
 
-        let handler = Arc::new(MockHandler {
-            files: sample_index(),
-            file_path: path,
-        });
+        let handler = Arc::new(MockHandler::new(sample_index(), path));
         let server =
             tokio::spawn(
                 async move { serve_request(server_send, server_recv, handler, "peer").await },
@@ -688,10 +781,7 @@ mod tests {
         let (mut client_send, server_recv) = tokio::io::duplex(64 * 1024);
         let (server_send, mut client_recv) = tokio::io::duplex(64 * 1024);
 
-        let handler = Arc::new(MockHandler {
-            files: sample_index(),
-            file_path: PathBuf::new(),
-        });
+        let handler = Arc::new(MockHandler::new(sample_index(), PathBuf::new()));
         let server =
             tokio::spawn(
                 async move { serve_request(server_send, server_recv, handler, "peer").await },

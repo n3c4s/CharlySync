@@ -104,6 +104,46 @@ pub struct PeerConfig {
     pub label: String,
 }
 
+/// Someone else's device, allowed to sync a named subset of folders and
+/// nothing more.
+///
+/// A peer in [`PeerConfig`] is one of your own machines and sees everything.
+/// A guest is a different person: they never learn the cluster secret, they
+/// only ever see the folders listed here, and the rest of the workspace is
+/// hidden from them even in discovery.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GuestConfig {
+    /// Secret handed out in the invite code. Until the invite is redeemed
+    /// this is all the guest has; afterwards it still authenticates them, so
+    /// revoking means deleting this entry.
+    pub token: String,
+    /// User-facing label, e.g. "Marta's laptop".
+    pub label: String,
+    /// Folder ids this guest may read. Empty means the invite grants nothing.
+    #[serde(default)]
+    pub folders: Vec<String>,
+    /// The `NodeId` that redeemed the invite, bound on first contact so the
+    /// code cannot be passed around to a third machine afterwards.
+    #[serde(default)]
+    pub node_id: Option<String>,
+    /// Whether the guest may also push changes back. Read-only by default:
+    /// sharing a folder should not mean handing over write access to it.
+    #[serde(default)]
+    pub writable: bool,
+}
+
+/// An invitation this device accepted from someone else, letting us sync a
+/// subset of *their* workspace. The mirror image of [`GuestConfig`].
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HostConfig {
+    /// The host's `NodeId`.
+    pub node_id: String,
+    /// User-facing label for the host.
+    pub label: String,
+    /// The token we present to prove we were invited.
+    pub token: String,
+}
+
 /// S3 backend configuration. The secret access key is never stored here; it
 /// lives in the OS credential store and is looked up by `access_key_id`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -162,6 +202,12 @@ pub struct AppConfig {
     pub folders: Vec<FolderConfig>,
     #[serde(default)]
     pub peers: Vec<PeerConfig>,
+    /// Other people's devices, each limited to the folders listed on it.
+    #[serde(default)]
+    pub guests: Vec<GuestConfig>,
+    /// Invitations we accepted from other people.
+    #[serde(default)]
+    pub hosts: Vec<HostConfig>,
     /// Legacy single-connection config; migrated into `remotes` on load.
     #[serde(default)]
     pub s3: Option<S3Config>,

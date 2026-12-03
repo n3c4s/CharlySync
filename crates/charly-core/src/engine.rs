@@ -11,7 +11,9 @@ use futures::stream::StreamExt;
 use serde::{Deserialize, Serialize};
 use tokio::sync::broadcast;
 
-use crate::config::{AppConfig, AppPaths, FolderConfig, PeerConfig, RemoteConfig, S3Config};
+use crate::config::{
+    AppConfig, AppPaths, FolderConfig, GuestConfig, HostConfig, PeerConfig, RemoteConfig, S3Config,
+};
 use crate::error::{CoreError, Result};
 use crate::identity::DeviceIdentity;
 use crate::index::{resolve_path, FolderStats, IndexDb, IndexedFile, ReconcileSummary};
@@ -761,6 +763,182 @@ impl Engine {
         self.persist_config(&state)
     }
 
+    // ---- Guests -------------------------------------------------------------
+
+    /// Mint an invitation granting someone else access to `folders` and
+    /// nothing else. The returned code carries a fresh token, never the
+    /// cluster secret, so redeeming it cannot turn into full membership.
+    pub fn create_guest_invite(
+        &self,
+        label: impl Into<String>,
+        folders: Vec<String>,
+        writable: bool,
+    ) -> Result<String> {
+        let label = label.into();
+        if folders.is_empty() {
+            return Err(CoreError::Config(
+                "pick at least one folder to share".into(),
+            ));
+        }
+        let known: Vec<String> = self.folders().into_iter().map(|f| f.id).collect();
+        if let Some(missing) = folders.iter().find(|id| !known.contains(id)) {
+            return Err(CoreError::Config(format!("unknown folder: {missing}")));
+        }
+
+        let token = crate::identity::generate_guest_token();
+        let mut state = self.state_mut();
+        state.config.guests.push(GuestConfig {
+            token: token.clone(),
+            label,
+            folders,
+            node_id: None,
+            writable,
+        });
+        let code = format!("guest.{token}.{}", state.identity.node_id());
+        self.persist_config(&state)?;
+        Ok(code)
+    }
+
+    /// Accept an invitation issued by [`Engine::create_guest_invite`].
+    ///
+    /// Unlike [`Engine::join_invite`] this joins no cluster and adds no peer:
+    /// the host is recorded as someone we hold a token for, and the folders
+    /// they shared show up in discovery like any other adoptable folder.
+    pub fn join_guest_invite(&self, code: &str) -> Result<String> {
+        let rest = code
+            .trim()
+            .strip_prefix("guest.")
+            .ok_or_else(|| CoreError::Config("that is not a guest invite code".into()))?;
+        let (token, node_id) = rest
+            .split_once('.')
+            .ok_or_else(|| CoreError::Config("that invite code is malformed".into()))?;
+        if token.is_empty() || node_id.is_empty() {
+            return Err(CoreError::Config("that invite code is malformed".into()));
+        }
+        if node_id == self.local_device_id() {
+            return Err(CoreError::Config(
+                "that invite was issued by this very device".into(),
+            ));
+        }
+
+        let mut state = self.state_mut();
+        state.config.hosts.retain(|h| h.node_id != node_id);
+        state.config.hosts.push(HostConfig {
+            node_id: node_id.to_string(),
+            label: format!("{}…", &node_id[..node_id.len().min(8)]),
+            token: token.to_string(),
+        });
+        self.persist_config(&state)?;
+        drop(state);
+        self.inner
+            .dirty
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+        Ok(node_id.to_string())
+    }
+
+    /// Guests this device has invited, redeemed or not.
+    pub fn guests(&self) -> Vec<GuestConfig> {
+        self.state().config.guests.clone()
+    }
+
+    /// People who invited this device.
+    pub fn hosts(&self) -> Vec<HostConfig> {
+        self.state().config.hosts.clone()
+    }
+
+    /// Withdraw an invitation. The guest loses access on their next request,
+    /// including any invite code that was never redeemed.
+    pub fn revoke_guest(&self, token: &str) -> Result<()> {
+        let mut state = self.state_mut();
+        state.config.guests.retain(|g| g.token != token);
+        self.persist_config(&state)
+    }
+
+    /// Change which folders a guest may read.
+    pub fn set_guest_folders(&self, token: &str, folders: Vec<String>) -> Result<()> {
+        let mut state = self.state_mut();
+        let guest = state
+            .config
+            .guests
+            .iter_mut()
+            .find(|g| g.token == token)
+            .ok_or_else(|| CoreError::Config("no such guest".into()))?;
+        guest.folders = folders;
+        self.persist_config(&state)
+    }
+
+    /// Stop syncing with a host that invited us.
+    pub fn leave_host(&self, node_id: &str) -> Result<()> {
+        let mut state = self.state_mut();
+        state.config.hosts.retain(|h| h.node_id != node_id);
+        self.persist_config(&state)
+    }
+
+    /// The folders `peer` is limited to, or `None` when they are one of our
+    /// own machines and see everything.
+    fn guest_folders(&self, peer: &str) -> Option<Vec<String>> {
+        let state = self.state();
+        if state.config.peers.iter().any(|p| p.node_id == peer) {
+            return None;
+        }
+        state
+            .config
+            .guests
+            .iter()
+            .find(|g| g.node_id.as_deref() == Some(peer))
+            .map(|g| g.folders.clone())
+    }
+
+    /// Whether `peer` may read `folder`. Unknown callers get nothing: a device
+    /// that is neither a paired machine nor a redeemed guest is refused even
+    /// if it somehow reached this far.
+    fn may_read(&self, peer: &str, folder: &str) -> bool {
+        let state = self.state();
+        if state.config.peers.iter().any(|p| p.node_id == peer) {
+            return true;
+        }
+        state
+            .config
+            .guests
+            .iter()
+            .any(|g| g.node_id.as_deref() == Some(peer) && g.folders.iter().any(|f| f == folder))
+    }
+
+    /// Check a guest proof and, the first time it is used, bind the token to
+    /// the device that redeemed it so the code cannot be shared onwards.
+    fn authorize_guest(&self, peer: &str, auth: &str, device_name: &str) -> bool {
+        let me = self.local_device_id();
+        let mut state = self.state_mut();
+
+        let Some(guest) = state.config.guests.iter_mut().find(|g| {
+            // Already bound guests must match on device as well as token.
+            let bound_ok = g.node_id.as_deref().is_none_or(|bound| bound == peer);
+            bound_ok && crate::identity::guest_proof(&g.token, peer, &me) == auth
+        }) else {
+            return false;
+        };
+
+        if guest.node_id.is_some() {
+            return true;
+        }
+
+        guest.node_id = Some(peer.to_string());
+        if !device_name.is_empty() {
+            guest.label = device_name.to_string();
+        }
+        let label = guest.label.clone();
+        let shared = guest.folders.len();
+        if let Err(e) = self.persist_config(&state) {
+            tracing::warn!("could not record guest {label}: {e}");
+        }
+        drop(state);
+        self.emit(EngineEvent::Log {
+            level: "info".into(),
+            message: format!("Guest {label} joined with access to {shared} folder(s)"),
+        });
+        true
+    }
+
     // ---- P2P transport ------------------------------------------------------
 
     /// Whether the P2P node is currently running.
@@ -1206,17 +1384,59 @@ impl Engine {
         Ok(())
     }
 
-    /// Pull every folder from every P2P peer.
+    /// Everyone this device pulls from, and which folders to ask each for.
+    ///
+    /// Our own machines are asked for everything. A host is asked for
+    /// everything too — they enforce their own guest list and answer with an
+    /// empty index for anything we were not granted, which the pull loop
+    /// treats as "nothing to do" rather than as a deletion. A guest is only
+    /// pulled from when we let them write, and only for what we shared.
+    fn pull_targets(&self, folders: &[String]) -> Vec<(String, String, Vec<String>)> {
+        let state = self.state();
+        let mut targets: Vec<(String, String, Vec<String>)> = state
+            .config
+            .peers
+            .iter()
+            .map(|p| (p.node_id.clone(), p.label.clone(), folders.to_vec()))
+            .chain(
+                state
+                    .config
+                    .hosts
+                    .iter()
+                    .map(|h| (h.node_id.clone(), h.label.clone(), folders.to_vec())),
+            )
+            .collect();
+
+        for guest in &state.config.guests {
+            let Some(node_id) = guest.node_id.clone() else {
+                continue;
+            };
+            if !guest.writable || targets.iter().any(|(id, _, _)| *id == node_id) {
+                continue;
+            }
+            let shared: Vec<String> = guest
+                .folders
+                .iter()
+                .filter(|id| folders.contains(id))
+                .cloned()
+                .collect();
+            if !shared.is_empty() {
+                targets.push((node_id, guest.label.clone(), shared));
+            }
+        }
+        targets
+    }
+
+    /// Pull from every P2P partner.
     async fn p2p_pass(&self, folders: &[String]) {
-        let peers = self.peers();
-        for peer in &peers {
-            for folder_id in folders {
-                match self.pull_folder_from_peer(&peer.node_id, folder_id).await {
+        for (node_id, label, wanted) in self.pull_targets(folders) {
+            for folder_id in &wanted {
+                match self.pull_folder_from_peer(&node_id, folder_id).await {
                     Ok(stats) => {
-                        self.emit_sync_result(&peer.node_id, folder_id, stats);
+                        self.emit_sync_result(&node_id, folder_id, stats);
                         self.mark_synced(folder_id);
                     }
-                    Err(e) => tracing::warn!("sync from {} failed: {e}", peer.label),
+                    Err(e) => tracing::warn!("sync from {label} failed: {e}"),
                 }
             }
         }
@@ -1389,11 +1609,13 @@ impl Engine {
             }
         }
 
-        for peer in self.peers() {
-            match self.fetch_peer_manifest(&peer.node_id).await {
-                Ok(Some(manifest)) => found.push((peer.label.clone(), manifest)),
+        // Hosts are included so the folders someone shared with us show up
+        // alongside our own; they only ever send back what we were granted.
+        for (node_id, label, _) in self.pull_targets(&[]) {
+            match self.fetch_peer_manifest(&node_id).await {
+                Ok(Some(manifest)) => found.push((label, manifest)),
                 Ok(None) => {}
-                Err(e) => tracing::debug!("workspace from {} unavailable: {e}", peer.label),
+                Err(e) => tracing::debug!("workspace from {label} unavailable: {e}"),
             }
         }
 
@@ -2583,6 +2805,15 @@ impl P2pHandler for Engine {
             if state.config.peers.iter().any(|p| p.node_id == peer) {
                 return true;
             }
+
+            // A guest presents an invite token instead of the cluster secret.
+            // Admitting one here only gets them in the door; which folders
+            // they can actually read is decided per request further down.
+            if auth.is_some_and(|a| a.starts_with(crate::identity::GUEST_PROOF_PREFIX)) {
+                drop(state);
+                return self.authorize_guest(peer, auth.unwrap_or_default(), device_name);
+            }
+
             let Some(cluster) = state.identity.cluster() else {
                 return false;
             };
@@ -2613,24 +2844,40 @@ impl P2pHandler for Engine {
 
     fn credentials_for(&self, peer: &str) -> (Option<String>, String) {
         let state = self.state();
-        let proof = state
-            .identity
-            .cluster()
-            .map(|c| c.proof(&state.identity.node_id(), peer));
+        let me = state.identity.node_id();
+        // Someone who invited us gets the token they issued; everyone else is
+        // one of our own machines and gets the cluster proof.
+        let proof = match state.config.hosts.iter().find(|h| h.node_id == peer) {
+            Some(host) => Some(crate::identity::guest_proof(&host.token, &me, peer)),
+            None => state.identity.cluster().map(|c| c.proof(&me, peer)),
+        };
         (proof, state.identity.name().to_string())
     }
 
-    fn local_index(&self, folder: &str) -> Vec<IndexedFile> {
+    fn local_index(&self, peer: &str, folder: &str) -> Vec<IndexedFile> {
+        if !self.may_read(peer, folder) {
+            return Vec::new();
+        }
         self.inner.index.list_all(folder).unwrap_or_default()
     }
 
-    fn resolve_file(&self, folder: &str, rel_path: &str) -> Option<PathBuf> {
+    fn resolve_file(&self, peer: &str, folder: &str, rel_path: &str) -> Option<PathBuf> {
+        if !self.may_read(peer, folder) {
+            return None;
+        }
         let root = self.folder_path(folder).ok()?;
         Some(resolve_path(&root, rel_path))
     }
 
-    fn workspace_manifest_json(&self) -> Vec<u8> {
-        serde_json::to_vec(&self.workspace_manifest()).unwrap_or_default()
+    fn workspace_manifest_json(&self, peer: &str) -> Vec<u8> {
+        let mut manifest = self.workspace_manifest();
+        if let Some(allowed) = self.guest_folders(peer) {
+            // Guests must not even learn that the other folders exist, and
+            // the app list is workspace-wide, so it goes too.
+            manifest.folders.retain(|f| allowed.contains(&f.id));
+            manifest.apps.clear();
+        }
+        serde_json::to_vec(&manifest).unwrap_or_default()
     }
 }
 

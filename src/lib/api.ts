@@ -12,6 +12,8 @@ import type {
   PhysicalDisk,
   FolderConfig,
   FolderStatus,
+  GuestConfig,
+  HostConfig,
   PeerConfig,
   RemoteStatus,
   S3Config,
@@ -74,6 +76,18 @@ export const api = {
   addPeer: (nodeId: string, label: string) =>
     invoke<void>("add_peer", { nodeId, label }),
   removePeer: (nodeId: string) => invoke<void>("remove_peer", { nodeId }),
+
+  // Guests
+  createGuestInvite: (label: string, folders: string[], writable: boolean) =>
+    invoke<string>("create_guest_invite", { label, folders, writable }),
+  joinGuestInvite: (code: string) =>
+    invoke<string>("join_guest_invite", { code }),
+  listGuests: () => invoke<GuestConfig[]>("list_guests"),
+  listHosts: () => invoke<HostConfig[]>("list_hosts"),
+  revokeGuest: (token: string) => invoke<void>("revoke_guest", { token }),
+  setGuestFolders: (token: string, folders: string[]) =>
+    invoke<void>("set_guest_folders", { token, folders }),
+  leaveHost: (nodeId: string) => invoke<void>("leave_host", { nodeId }),
 
   // Transports
   p2pStatus: () => invoke<boolean>("p2p_status"),

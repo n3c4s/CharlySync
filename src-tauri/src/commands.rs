@@ -5,8 +5,8 @@
 
 use crate::{tray_labels, TrayHandles};
 use charly_core::{
-    ConflictEntry, DeviceInfo, Engine, FolderConfig, FolderStatus, PeerConfig, ReconcileSummary,
-    S3Config, S3Listing,
+    ConflictEntry, DeviceInfo, Engine, FolderConfig, FolderStatus, GuestConfig, HostConfig,
+    PeerConfig, ReconcileSummary, S3Config, S3Listing,
 };
 use tauri::State;
 
@@ -110,7 +110,9 @@ pub fn add_linked_folder(
     path: String,
     label: String,
 ) -> Result<FolderConfig, String> {
-    engine.add_linked_folder(id, path, label).map_err(err_string)
+    engine
+        .add_linked_folder(id, path, label)
+        .map_err(err_string)
 }
 
 #[tauri::command]
@@ -199,6 +201,58 @@ pub fn add_peer(engine: State<'_, Engine>, node_id: String, label: String) -> Re
 #[tauri::command]
 pub fn remove_peer(engine: State<'_, Engine>, node_id: String) -> Result<(), String> {
     engine.remove_peer(&node_id).map_err(err_string)
+}
+
+// ---- Guests ----------------------------------------------------------------
+
+/// Mint an invite that opens only `folders` and never the whole workspace.
+#[tauri::command]
+pub fn create_guest_invite(
+    engine: State<'_, Engine>,
+    label: String,
+    folders: Vec<String>,
+    writable: bool,
+) -> Result<String, String> {
+    engine
+        .create_guest_invite(label, folders, writable)
+        .map_err(err_string)
+}
+
+/// Accept someone else's guest invite. Joins no cluster.
+#[tauri::command]
+pub fn join_guest_invite(engine: State<'_, Engine>, code: String) -> Result<String, String> {
+    engine.join_guest_invite(&code).map_err(err_string)
+}
+
+#[tauri::command]
+pub fn list_guests(engine: State<'_, Engine>) -> Vec<GuestConfig> {
+    engine.guests()
+}
+
+#[tauri::command]
+pub fn list_hosts(engine: State<'_, Engine>) -> Vec<HostConfig> {
+    engine.hosts()
+}
+
+#[tauri::command]
+pub fn revoke_guest(engine: State<'_, Engine>, token: String) -> Result<(), String> {
+    engine.revoke_guest(&token).map_err(err_string)
+}
+
+#[tauri::command]
+pub fn set_guest_folders(
+    engine: State<'_, Engine>,
+    token: String,
+    folders: Vec<String>,
+) -> Result<(), String> {
+    engine
+        .set_guest_folders(&token, folders)
+        .map_err(err_string)
+}
+
+#[tauri::command]
+pub fn leave_host(engine: State<'_, Engine>, node_id: String) -> Result<(), String> {
+    engine.leave_host(&node_id).map_err(err_string)
 }
 
 /// Whether the P2P node is currently online.
@@ -359,7 +413,10 @@ pub async fn add_remote(
             .and_then(|e| e.set_password(&secret))
             .map_err(err_string)?;
     }
-    engine.connect_remote(&remote.id, &secret).await.map_err(err_string)
+    engine
+        .connect_remote(&remote.id, &secret)
+        .await
+        .map_err(err_string)
 }
 
 /// Bring an existing connection online using its stored secret.
@@ -372,7 +429,10 @@ pub async fn connect_remote(engine: State<'_, Engine>, id: String) -> Result<(),
         .find(|r| r.id == id)
         .ok_or_else(|| "unknown connection".to_string())?;
     let secret = stored_secret(&remote)?;
-    engine.connect_remote(&id, &secret).await.map_err(err_string)
+    engine
+        .connect_remote(&id, &secret)
+        .await
+        .map_err(err_string)
 }
 
 /// Take a connection offline (keeps its configuration and secret).
@@ -392,11 +452,7 @@ pub fn remove_remote(engine: State<'_, Engine>, id: String) -> Result<(), String
 
 /// Change one connection's full-pass interval.
 #[tauri::command]
-pub fn set_remote_interval(
-    engine: State<'_, Engine>,
-    id: String,
-    secs: u64,
-) -> Result<(), String> {
+pub fn set_remote_interval(engine: State<'_, Engine>, id: String, secs: u64) -> Result<(), String> {
     engine
         .set_remote_interval(&id, secs.clamp(30, 24 * 3600))
         .map_err(err_string)
@@ -411,7 +467,10 @@ pub async fn s3_browse(
     path: String,
 ) -> Result<S3Listing, String> {
     let engine = engine.inner().clone();
-    engine.s3_browse(remote.as_deref(), &path).await.map_err(err_string)
+    engine
+        .s3_browse(remote.as_deref(), &path)
+        .await
+        .map_err(err_string)
 }
 
 /// Download a single bucket object (by full key) to a local file path.
@@ -566,7 +625,10 @@ pub async fn leave_computer(
     }
     engine.set_e2e_master(None);
 
-    engine.leave_computer(delete_files).await.map_err(err_string)?;
+    engine
+        .leave_computer(delete_files)
+        .await
+        .map_err(err_string)?;
 
     // A clean exit: relaunching starts from a blank state.
     app.exit(0);
@@ -790,7 +852,9 @@ pub fn set_folder_encrypted(
     id: String,
     encrypted: bool,
 ) -> Result<(), String> {
-    engine.set_folder_encrypted(&id, encrypted).map_err(err_string)
+    engine
+        .set_folder_encrypted(&id, encrypted)
+        .map_err(err_string)
 }
 
 /// Stored versions of a file (newest first).
@@ -853,7 +917,10 @@ pub async fn s3_rename(
 }
 
 #[tauri::command]
-pub fn list_conflicts(engine: State<'_, Engine>, folder_id: String) -> Result<Vec<ConflictEntry>, String> {
+pub fn list_conflicts(
+    engine: State<'_, Engine>,
+    folder_id: String,
+) -> Result<Vec<ConflictEntry>, String> {
     engine.list_conflicts(&folder_id).map_err(err_string)
 }
 

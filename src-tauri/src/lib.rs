@@ -150,11 +150,9 @@ pub fn run() {
             // installed app (which has no console) stay diagnosable.
             let log_dir = data_dir.join("logs");
             std::fs::create_dir_all(&log_dir)?;
-            let (log_writer, log_guard) =
-                tracing_appender::non_blocking(tracing_appender::rolling::daily(
-                    &log_dir,
-                    "sneakernet.log",
-                ));
+            let (log_writer, log_guard) = tracing_appender::non_blocking(
+                tracing_appender::rolling::daily(&log_dir, "sneakernet.log"),
+            );
             app.manage(log_guard);
             tracing_subscriber::fmt()
                 .with_env_filter(
@@ -276,6 +274,13 @@ pub fn run() {
             commands::list_peers,
             commands::add_peer,
             commands::remove_peer,
+            commands::create_guest_invite,
+            commands::join_guest_invite,
+            commands::list_guests,
+            commands::list_hosts,
+            commands::revoke_guest,
+            commands::set_guest_folders,
+            commands::leave_host,
             commands::p2p_status,
             commands::sync_now,
             commands::s3_status,
